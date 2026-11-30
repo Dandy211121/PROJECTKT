@@ -27,6 +27,22 @@ import {
   fetchCameras,
   saveCctvSnapshot,
 } from "./lib/api.js";
+import {
+  CropCalibrationOverlay,
+  CalibrationControls,
+} from "./components/CropCalibrationOverlay.jsx";
+import {
+  DEFAULT_CROP_SIZE,
+  DEFAULT_IOU_THRESHOLD,
+  DEFAULT_CONF_THRESHOLD,
+  LAST_CROP_STORAGE_KEY,
+  clamp,
+  computeRenderedImageRect,
+  getCameraCropStorageKey,
+  loadSavedCropSize,
+  saveCropSize,
+  useCropCalibration,
+} from "./lib/calibration.js";
 const fmt = (n) => n.toLocaleString("id-ID");
 const Head = ({ t, s, children }) => (
   <div className="phead">
@@ -268,7 +284,7 @@ export function Dashboard({ go, backendStatus }) {
 }
 
 export function Deteksi({ go, toast, backendStatus }) {
-  const [mode, setMode] = useState("Kamera Langsung"),
+  const [mode, setMode] = useState("Unggah Foto"),
     [st, setSt] = useState("idle"),
     [pr, setPr] = useState(0),
     [img, setImg] = useState(null),
@@ -278,8 +294,53 @@ export function Deteksi({ go, toast, backendStatus }) {
     [webcamActive, setWebcamActive] = useState(false),
     [cameraFacing, setCameraFacing] = useState("environment"),
     [saved, setSaved] = useState(false),
+    [iouThreshold, setIouThreshold] = useState(DEFAULT_IOU_THRESHOLD),
+    [confThreshold, setConfThreshold] = useState(DEFAULT_CONF_THRESHOLD),
+    [resultRect, setResultRect] = useState(null),
     videoRef = useRef(null),
+    previewImgRef = useRef(null),
+    resultImgRef = useRef(null),
     fr = useRef();
+
+  const calibration = useCropCalibration(
+    previewImgRef,
+    img,
+    LAST_CROP_STORAGE_KEY,
+    st === "kalibrasi"
+  );
+
+  // Hitung dimensi aktual gambar hasil deteksi (object-contain) agar bounding box akurat
+  useEffect(() => {
+    if (st !== "hasil" || !img) {
+      return;
+    }
+    const el = resultImgRef.current;
+    if (!el) return;
+
+    const updateRect = () => {
+      const next = computeRenderedImageRect(el);
+      if (next) setResultRect(next);
+    };
+
+    if (el.complete && el.naturalWidth > 0) {
+      updateRect();
+    } else {
+      el.addEventListener("load", updateRect);
+    }
+
+    let ro;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(updateRect);
+      ro.observe(el);
+    }
+    window.addEventListener("resize", updateRect);
+
+    return () => {
+      el.removeEventListener("load", updateRect);
+      ro?.disconnect();
+      window.removeEventListener("resize", updateRect);
+    };
+  }, [st, img, detectionResult]);
 
   // Handle webcam stream initialization for "Kamera Langsung"
   useEffect(() => {
@@ -317,12 +378,28 @@ export function Deteksi({ go, toast, backendStatus }) {
     };
   }, [mode, st, cameraFacing]);
 
-  const runAnalysis = async (targetFileOrBlob) => {
+  const runAnalysis = async (targetFileOrBlob, overrideParams = {}) => {
     const toAnalyze = targetFileOrBlob || fileObj;
     if (!toAnalyze) {
       toast("Silakan pilih atau ambil foto terlebih dahulu.");
       return;
     }
+
+    const savedCrop = loadSavedCropSize(LAST_CROP_STORAGE_KEY, DEFAULT_CROP_SIZE);
+    const cropSize = clamp(
+      Math.round(overrideParams.cropSize ?? calibration.calibratedCropSize ?? savedCrop),
+      80,
+      1600
+    );
+    const stride = clamp(
+      Math.round(overrideParams.stride ?? Math.round(cropSize * 0.35)),
+      25,
+      800
+    );
+    const nextIou = overrideParams.iouThreshold ?? iouThreshold;
+    const nextConf = overrideParams.confThreshold ?? confThreshold;
+
+    saveCropSize(LAST_CROP_STORAGE_KEY, cropSize);
 
     setDetectError(null);
     setSaved(false);
@@ -334,7 +411,12 @@ export function Deteksi({ go, toast, backendStatus }) {
     }, 120);
 
     try {
-      const res = await detectFrameWithAI(toAnalyze, { confThreshold: 0.65 });
+      const res = await detectFrameWithAI(toAnalyze, {
+        confThreshold: nextConf,
+        iouThreshold: nextIou,
+        cropSize,
+        stride,
+      });
       clearInterval(timer);
       setPr(100);
       setDetectionResult(res);
@@ -370,7 +452,7 @@ export function Deteksi({ go, toast, backendStatus }) {
     }
   };
 
-  const captureWebcamAndDetect = () => {
+  const captureWebcamAndDetect = (calibrateFirst = true) => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) {
       toast("Kamera belum siap, silakan tunggu sejenak.");
@@ -389,7 +471,18 @@ export function Deteksi({ go, toast, backendStatus }) {
       const previewUrl = URL.createObjectURL(blob);
       setImg(previewUrl);
       setFileObj(blob);
-      runAnalysis(blob);
+      setDetectionResult(null);
+      setDetectError(null);
+      setSaved(false);
+      if (calibrateFirst) {
+        setSt("kalibrasi");
+      } else {
+        const savedCrop = loadSavedCropSize(LAST_CROP_STORAGE_KEY, DEFAULT_CROP_SIZE);
+        runAnalysis(blob, {
+          cropSize: savedCrop,
+          stride: clamp(Math.round(savedCrop * 0.35), 25, 800),
+        });
+      }
     }, "image/jpeg", 0.9);
   };
 
@@ -398,6 +491,13 @@ export function Deteksi({ go, toast, backendStatus }) {
     if (f) {
       setFileObj(f);
       setImg(URL.createObjectURL(f));
+      setDetectionResult(null);
+      setDetectError(null);
+      setSaved(false);
+      setSt("kalibrasi");
+    }
+    if (e.target && "value" in e.target) {
+      e.target.value = "";
     }
   };
 
@@ -407,6 +507,14 @@ export function Deteksi({ go, toast, backendStatus }) {
     setFileObj(null);
     setDetectionResult(null);
     setDetectError(null);
+    setSaved(false);
+  };
+
+  const startRecalibrate = () => {
+    setDetectionResult(null);
+    setDetectError(null);
+    setSaved(false);
+    setSt("kalibrasi");
   };
 
   const matureCount = detectionResult?.counts?.Mature ?? 0;
@@ -418,7 +526,7 @@ export function Deteksi({ go, toast, backendStatus }) {
     <>
       <Head
         t="Deteksi Kakao"
-        s="Ambil foto buah kakao atau unggah gambar untuk deteksi kematangan real-time dengan PyTorch AI Ensemble."
+        s="Ambil foto buah kakao atau unggah gambar, kalibrasikan ukuran buah, lalu deteksi kematangan dengan PyTorch AI Ensemble."
       >
         <Sel
           v="a"
@@ -432,7 +540,7 @@ export function Deteksi({ go, toast, backendStatus }) {
         <Card className="work">
           <Tabs
             v={mode}
-            items={["Kamera Langsung", "Unggah Foto"]}
+            items={["Unggah Foto", "Kamera Langsung"]}
             on={setMode}
           />
 
@@ -464,9 +572,13 @@ export function Deteksi({ go, toast, backendStatus }) {
                 </Badge>
               </p>
               <div className="acts c">
-                <button className="btn" onClick={captureWebcamAndDetect}>
+                <button className="btn" onClick={() => captureWebcamAndDetect(true)}>
                   <Icon n="cam" />
-                  Ambil Foto & Analisis AI
+                  Ambil Foto &amp; Kalibrasi
+                </button>
+                <button className="btn ghost" onClick={() => captureWebcamAndDetect(false)}>
+                  <Icon n="scan" />
+                  Langsung Analisis AI
                 </button>
                 <button
                   className="btn ghost"
@@ -475,31 +587,6 @@ export function Deteksi({ go, toast, backendStatus }) {
                   }
                 >
                   Ganti Kamera ({cameraFacing === "environment" ? "Belakang" : "Depan"})
-                </button>
-              </div>
-            </>
-          ) : img ? (
-            <>
-              <div className="cam big">
-                <img
-                  src={img}
-                  alt="Pratinjau foto yang dipilih"
-                  style={{ width: "100%", height: "100%", objectFit: "contain" }}
-                />
-              </div>
-              <div className="acts c">
-                <button className="btn" onClick={() => runAnalysis(fileObj)}>
-                  <Icon n="scan" />
-                  Analisis Foto dengan AI
-                </button>
-                <button
-                  className="btn ghost"
-                  onClick={() => fr.current?.click()}
-                >
-                  Ganti Foto
-                </button>
-                <button className="btn ghost" onClick={() => { setImg(null); setFileObj(null); }}>
-                  Hapus
                 </button>
               </div>
             </>
@@ -532,6 +619,87 @@ export function Deteksi({ go, toast, backendStatus }) {
         </Card>
       )}
 
+      {st === "kalibrasi" && img && (
+        <Card className="work">
+          <div className="hd" style={{ marginBottom: "12px" }}>
+            <div>
+              <h3>Kalibrasi Ukuran Buah Kakao</h3>
+              <p className="sub" style={{ margin: "2px 0 0" }}>
+                Paskan kotak kuning pada 1 buah kakao utuh agar pemindaian multi-skala akurat.
+              </p>
+            </div>
+            <Badge c={backendStatus?.online ? "ok" : "off"}>
+              {backendStatus?.online ? "AI Backend Online" : "Mode Offline"}
+            </Badge>
+          </div>
+
+          <div className="cam big" style={{ position: "relative" }}>
+            <div className="ai-frame-wrap">
+              <img
+                ref={previewImgRef}
+                src={img}
+                alt="Pratinjau kalibrasi buah kakao"
+                className="ai-frame-img"
+              />
+              <CropCalibrationOverlay
+                rect={calibration.rect}
+                box={calibration.box}
+                minGuidePx={calibration.minGuidePx}
+                maxGuidePx={calibration.maxGuidePx}
+                onBoxChange={calibration.setBox}
+              />
+            </div>
+          </div>
+
+          <CalibrationControls
+            guideBoxPx={calibration.box.size}
+            minGuidePx={calibration.minGuidePx}
+            maxGuidePx={calibration.maxGuidePx}
+            onSliderChange={calibration.setGuideBoxSize}
+            calibratedCropSize={calibration.calibratedCropSize}
+            autoStride={calibration.autoStride}
+            iouThreshold={iouThreshold}
+            onIouChange={setIouThreshold}
+            confThreshold={confThreshold}
+            onConfChange={setConfThreshold}
+          />
+
+          <div className="acts c">
+            <button
+              className="btn"
+              onClick={() =>
+                runAnalysis(fileObj, {
+                  cropSize: calibration.calibratedCropSize,
+                  stride: calibration.autoStride,
+                  iouThreshold,
+                  confThreshold,
+                })
+              }
+            >
+              <Icon n="scan" />
+              Deteksi Sekarang
+            </button>
+            <button
+              className="btn ghost"
+              onClick={() => fr.current?.click()}
+            >
+              Ganti Foto
+            </button>
+            <button className="btn ghost" onClick={reset}>
+              Batal
+            </button>
+          </div>
+
+          <input
+            ref={fr}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={pickFile}
+          />
+        </Card>
+      )}
+
       {st === "proses" && (
         <Card className="work center">
           <div className="cam big" style={{ position: "relative" }}>
@@ -550,7 +718,7 @@ export function Deteksi({ go, toast, backendStatus }) {
             <i style={{ width: pr + "%" }} />
           </div>
           <p className="sub">
-            {pr}% · Model: ResNet18 + EfficientNet-B0 (Sliding Window & NMS)
+            {pr}% · Model: ResNet18 + EfficientNet-B0 (Multi-Scale Sliding Window &amp; NMS)
           </p>
         </Card>
       )}
@@ -562,39 +730,60 @@ export function Deteksi({ go, toast, backendStatus }) {
               {img ? (
                 <div className="ai-frame-wrap">
                   <img
+                    ref={resultImgRef}
                     src={img}
                     alt="Hasil Deteksi Kakao"
                     className="ai-frame-img"
                   />
-                  {detectionResult?.detections?.map((det) => (
-                    <div
-                      key={det.id}
-                      className={`ai-box ${det.type || "ripe"}`}
-                      style={{
-                        left: det.box_normalized.left,
-                        top: det.box_normalized.top,
-                        width: det.box_normalized.width,
-                        height: det.box_normalized.height,
-                      }}
-                    >
-                      <span className="ai-box-lbl">
-                        {det.prediction === "Mature"
-                          ? "Matang"
-                          : det.prediction === "Immature"
-                          ? "Mentah"
-                          : "Terlalu Matang"}{" "}
-                        {Math.round(det.confidence)}%
-                      </span>
-                    </div>
-                  ))}
+                  <div
+                    className="ai-boxes-layer"
+                    style={
+                      resultRect
+                        ? {
+                            left: `${resultRect.offsetX}px`,
+                            top: `${resultRect.offsetY}px`,
+                            width: `${resultRect.renderedWidth}px`,
+                            height: `${resultRect.renderedHeight}px`,
+                          }
+                        : { inset: 0 }
+                    }
+                  >
+                    {detectionResult?.detections?.map((det) => (
+                      <div
+                        key={det.id}
+                        className={`ai-box ${det.type || "ripe"}`}
+                        style={{
+                          left: det.box_normalized.left,
+                          top: det.box_normalized.top,
+                          width: det.box_normalized.width,
+                          height: det.box_normalized.height,
+                        }}
+                      >
+                        <span className="ai-box-lbl">
+                          {det.prediction === "Mature"
+                            ? "Matang"
+                            : det.prediction === "Immature"
+                            ? "Mentah"
+                            : "Terlalu Matang"}{" "}
+                          {Math.round(det.confidence)}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <Closeup />
               )}
             </div>
-            <p className="sub" style={{ marginTop: "10px" }}>
-              Bounding box otomatis dibuat oleh model PyTorch AI Ensemble backend (ResNet18 + EfficientNet-B0).
-            </p>
+            <div className="cal-result-toolbar">
+              <p className="sub" style={{ margin: 0 }}>
+                Bounding box otomatis dibuat oleh model PyTorch AI Ensemble backend.
+              </p>
+              <button className="btn ghost" onClick={startRecalibrate}>
+                <Icon n="scan" s={15} />
+                Kalibrasi Ulang
+              </button>
+            </div>
           </Card>
 
           <Card>
@@ -811,9 +1000,67 @@ export function Monitor({ go: _go, backendStatus, toast }) {
   const [stats, setStats] = useState({ total: 0, mature: 0, immature: 0, overmature: 0 });
   const [hasPermission, setHasPermission] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
+  const [cameraOptions, setCameraOptions] = useState([
+    ["device-cam", "Kamera Device"],
+    ...CAMS.map((c) => [c.id, `${c.id} (Blok ${c.b})`]),
+  ]);
+  const [selectedCameraId, setSelectedCameraId] = useState("device-cam");
+  const [camCropSize, setCamCropSize] = useState(() =>
+    loadSavedCropSize(getCameraCropStorageKey("device-cam"), DEFAULT_CROP_SIZE)
+  );
+  const [camIou, setCamIou] = useState(DEFAULT_IOU_THRESHOLD);
+  const [camConf, setCamConf] = useState(DEFAULT_CONF_THRESHOLD);
+  const [calibratingSnapshotUrl, setCalibratingSnapshotUrl] = useState(null);
+
   const videoRef = useRef(null);
   const stageRef = useRef(null);
   const streamRef = useRef(null);
+  const camSnapshotImgRef = useRef(null);
+
+  const camStride = clamp(Math.round(camCropSize * 0.35), 25, 800);
+  const camStorageKey = getCameraCropStorageKey(selectedCameraId);
+  const camCalibration = useCropCalibration(
+    camSnapshotImgRef,
+    calibratingSnapshotUrl,
+    camStorageKey,
+    Boolean(calibratingSnapshotUrl)
+  );
+
+  // Muat daftar kamera CCTV terdaftar dari backend (opsional)
+  useEffect(() => {
+    let mounted = true;
+    fetchCameras()
+      .then((cams) => {
+        if (mounted && Array.isArray(cams) && cams.length > 0) {
+          setCameraOptions([
+            ["device-cam", "Kamera Device"],
+            ...cams.map((c) => [c.id, c.name || c.id]),
+          ]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [backendStatus?.online]);
+
+  const handleCameraChange = (nextCameraId) => {
+    setSelectedCameraId(nextCameraId);
+    setCamCropSize(
+      loadSavedCropSize(getCameraCropStorageKey(nextCameraId), DEFAULT_CROP_SIZE)
+    );
+  };
+
+  const captureScaledVideoCanvas = (video, maxWidth = 640) => {
+    const scale = Math.min(1, maxWidth / video.videoWidth);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  };
 
   // Initialize and manage user device camera stream
   useEffect(() => {
@@ -865,7 +1112,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
 
   // Periodic AI inference on live video feed (every 2.5 seconds)
   useEffect(() => {
-    if (!isPlaying || !showOverlay || !hasPermission || !backendStatus?.online) {
+    if (!isPlaying || !showOverlay || !hasPermission || !backendStatus?.online || calibratingSnapshotUrl) {
       return;
     }
 
@@ -874,17 +1121,19 @@ export function Monitor({ go: _go, backendStatus, toast }) {
       const video = videoRef.current;
       if (!video || !video.videoWidth || video.readyState < 2) return;
 
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.min(640, video.videoWidth);
-      canvas.height = Math.min(480, video.videoHeight);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const canvas = captureScaledVideoCanvas(video, 640);
+      if (!canvas) return;
 
       canvas.toBlob(async (blob) => {
         if (!blob || isCancelled) return;
         try {
-          const res = await detectFrameWithAI(blob, { confThreshold: 0.65 });
+          const res = await detectFrameWithAI(blob, {
+            confThreshold: camConf,
+            iouThreshold: camIou,
+            cropSize: camCropSize,
+            stride: camStride,
+            cameraId: selectedCameraId,
+          });
           if (isCancelled) return;
           if (res?.detections) {
             setDetections(res.detections);
@@ -908,7 +1157,39 @@ export function Monitor({ go: _go, backendStatus, toast }) {
       isCancelled = true;
       clearInterval(interval);
     };
-  }, [isPlaying, showOverlay, hasPermission, backendStatus?.online]);
+  }, [
+    isPlaying,
+    showOverlay,
+    hasPermission,
+    backendStatus?.online,
+    calibratingSnapshotUrl,
+    camCropSize,
+    camStride,
+    camIou,
+    camConf,
+    selectedCameraId,
+  ]);
+
+  const openCameraCalibration = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || video.readyState < 2) {
+      toast?.("Kamera belum aktif untuk mengambil snapshot kalibrasi.");
+      return;
+    }
+    const canvas = captureScaledVideoCanvas(video, 640);
+    if (!canvas) return;
+    setCalibratingSnapshotUrl(canvas.toDataURL("image/jpeg", 0.92));
+  };
+
+  const applyCameraCalibration = () => {
+    const nextCrop = camCalibration.calibratedCropSize;
+    saveCropSize(camStorageKey, nextCrop);
+    setCamCropSize(nextCrop);
+    setCalibratingSnapshotUrl(null);
+    toast?.(
+      `Kalibrasi kamera (${selectedCameraId}) disimpan: ${nextCrop} px (Stride ${camCalibration.autoStride} px).`
+    );
+  };
 
   const togglePlay = () => {
     setIsPlaying((prev) => !prev);
@@ -967,6 +1248,16 @@ export function Monitor({ go: _go, backendStatus, toast }) {
         t="Live Monitor - Kamera Device"
         s="Tayangan kamera langsung dari perangkat Anda (HP / Webcam) dengan deteksi kematangan kakao real-time berbasis PyTorch AI Ensemble."
       >
+        <Sel
+          v={selectedCameraId}
+          on={handleCameraChange}
+          label="Pilih Kamera"
+          opts={cameraOptions}
+        />
+        <button className="btn ghost" onClick={openCameraCalibration}>
+          <Icon n="scan" s={15} />
+          Kalibrasi Kamera
+        </button>
         <Badge c={hasPermission ? "ok" : "raw"}>
           {hasPermission ? "Kamera Aktif" : "Menunggu Akses Kamera"}
         </Badge>
@@ -1148,13 +1439,82 @@ export function Monitor({ go: _go, backendStatus, toast }) {
             <div className="note">
               <Icon n="scan" />
               <div>
-                <b>Jarak Ideal: 0,5 - 2 Meter</b>
-                <small>Pastikan buah kakao tampak jelas di layar tanpa blur.</small>
+                <b>Kalibrasi Kamera ({selectedCameraId})</b>
+                <small>
+                  Crop aktif: {camCropSize} px · Auto-Stride: {camStride} px · IoU:{" "}
+                  {camIou.toFixed(2)} · Conf: {camConf.toFixed(2)}
+                </small>
               </div>
             </div>
           </Card>
         </div>
       </div>
+
+      {calibratingSnapshotUrl && (
+        <div className="cal-modal-backdrop" role="dialog" aria-modal="true" aria-label="Kalibrasi Kamera CCTV">
+          <div className="cal-modal-card">
+            <div className="hd" style={{ marginBottom: "12px" }}>
+              <div>
+                <h3>Kalibrasi Kamera · {selectedCameraId}</h3>
+                <p className="sub" style={{ margin: "2px 0 0" }}>
+                  Sesuaikan kotak kuning dengan ukuran 1 buah kakao pada frame kamera ini.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setCalibratingSnapshotUrl(null)}
+              >
+                Tutup
+              </button>
+            </div>
+
+            <div className="cam big" style={{ position: "relative" }}>
+              <div className="ai-frame-wrap">
+                <img
+                  ref={camSnapshotImgRef}
+                  src={calibratingSnapshotUrl}
+                  alt="Snapshot kalibrasi kamera"
+                  className="ai-frame-img"
+                />
+                <CropCalibrationOverlay
+                  rect={camCalibration.rect}
+                  box={camCalibration.box}
+                  minGuidePx={camCalibration.minGuidePx}
+                  maxGuidePx={camCalibration.maxGuidePx}
+                  onBoxChange={camCalibration.setBox}
+                />
+              </div>
+            </div>
+
+            <CalibrationControls
+              guideBoxPx={camCalibration.box.size}
+              minGuidePx={camCalibration.minGuidePx}
+              maxGuidePx={camCalibration.maxGuidePx}
+              onSliderChange={camCalibration.setGuideBoxSize}
+              calibratedCropSize={camCalibration.calibratedCropSize}
+              autoStride={camCalibration.autoStride}
+              iouThreshold={camIou}
+              onIouChange={setCamIou}
+              confThreshold={camConf}
+              onConfChange={setCamConf}
+            />
+
+            <div className="acts c">
+              <button className="btn" onClick={applyCameraCalibration}>
+                <Icon n="check" />
+                Simpan Kalibrasi Kamera
+              </button>
+              <button
+                className="btn ghost"
+                onClick={() => setCalibratingSnapshotUrl(null)}
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -61,10 +61,11 @@ export function getCctvStreamUrl(cameraId) {
  * Mengirim gambar frame webcam atau foto file ke backend untuk deteksi ensemble PyTorch (Sliding Window + NMS)
  */
 export async function detectFrameWithAI(imageBlobOrFile, {
-  confThreshold = 0.70,
-  iouThreshold = 0.35,
+  confThreshold = 0.75,
+  iouThreshold = 0.25,
   cropSize = 280,
-  stride = 140,
+  stride = 96,
+  cameraId = null,
 } = {}) {
   const formData = new FormData();
   formData.append("file", imageBlobOrFile, "frame.jpg");
@@ -75,6 +76,9 @@ export async function detectFrameWithAI(imageBlobOrFile, {
     crop_size: String(cropSize),
     stride: String(stride),
   });
+  if (cameraId) {
+    query.set("camera_id", String(cameraId));
+  }
 
   const res = await fetch(`${API_BASE_URL}/api/v1/detect/frame?${query.toString()}`, {
     method: "POST",

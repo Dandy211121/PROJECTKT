@@ -4,6 +4,7 @@ import * as Pg from "./pages.jsx";
 import { checkBackendHealth } from "./lib/api.js";
 const MAIN = [
   ["dashboard", "Dashboard", "grid"],
+  ["deteksi", "Deteksi Kakao", "scan"],
   ["analisis", "Analisis Panen", "chart"],
   ["monitor", "Live Monitor", "vid"],
 ];
