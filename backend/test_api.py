@@ -13,7 +13,17 @@ def run_tests():
     print(" [1/3] VERIFIKASI ALGORITMA MATEMATIKA IoU & NMS")
     print("==================================================================")
     # Import fungsi dari main.py
-    from main import compute_iou, apply_nms, is_not_just_background, home, get_cctv_cameras, get_analytics_summary
+    from main import (
+        compute_iou,
+        apply_nms,
+        is_not_just_background,
+        home,
+        get_cctv_cameras,
+        get_analytics_summary,
+        get_analytics_history,
+    )
+    from database import get_latest_camera_telemetry, save_analysis_session
+    from seed import seed_database
 
     # Uji 1: Dua kotak identik (IoU harus 1.0)
     iou_identical = compute_iou([50, 50, 150, 150], [50, 50, 150, 150])
@@ -67,8 +77,59 @@ def run_tests():
     summary = get_analytics_summary()
     assert "harvest_readiness_score" in summary
     assert "counts" in summary
+    assert summary["total_detected_pods"] >= 165
     print(f" [PASS] Endpoint Analytics (GET /api/v1/analytics/summary) aktif:")
     print(f"        -> Total Pods: {summary['total_detected_pods']}, Kematangan: {summary['percentages']['Mature']}%")
+
+    # Test Analytics History & Camera Telemetry from DB
+    history = get_analytics_history(limit=10)
+    assert len(history) >= 4
+    telemetry = get_latest_camera_telemetry("Cam A-01")
+    assert telemetry["camera_id"] == "Cam A-01"
+    assert len(telemetry["detections"]) >= 1
+    print(f" [PASS] Riwayat Analisis & Telemetri DB aktif: {len(history)} sesi tersimpan")
+
+    # Test Simpan Sesi Baru ke DB terisolasi (tanpa mengotori DB utama)
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
+        tmp_db = tmp.name
+    old_db_env = os.environ.get("COCOA_DB_PATH")
+    try:
+        os.environ["COCOA_DB_PATH"] = tmp_db
+        seed_database(force=True)
+        before = get_analytics_summary()
+        save_analysis_session(
+            result={
+                "image_size": {"width": 640, "height": 360},
+                "raw_candidate_boxes": 2,
+                "total_detected_regions": 1,
+                "counts": {"Mature": 1, "Immature": 0, "Overmature": 0},
+                "detections": [
+                    {
+                        "box": {"x": 10, "y": 20, "width": 100, "height": 100},
+                        "box_normalized": {"left": "1.56%", "top": "5.56%", "width": "15.62%", "height": "27.78%"},
+                        "prediction": "Mature",
+                        "type": "ripe",
+                        "confidence": 96.5,
+                        "probabilities": {"Immature": 1.5, "Mature": 96.5, "Overmature": 2.0},
+                    }
+                ],
+            },
+            camera_id="Cam A-01",
+            source_type="upload",
+            filename="test_pod.jpg",
+        )
+        after = get_analytics_summary()
+        assert after["total_detected_pods"] == before["total_detected_pods"] + 1
+        assert after["counts"]["Mature"] == before["counts"]["Mature"] + 1
+        print(" [PASS] Penyimpanan sesi deteksi baru ke SQLite memengaruhi ringkasan analitik!")
+    finally:
+        if old_db_env is None:
+            os.environ.pop("COCOA_DB_PATH", None)
+        else:
+            os.environ["COCOA_DB_PATH"] = old_db_env
+        if os.path.exists(tmp_db):
+            os.remove(tmp_db)
 
     print("\n==================================================================")
     print(" [SUCCESS] SELURUH LOGIKA SLIDING WINDOW, NMS & ENDPOINT VALID 100%!")

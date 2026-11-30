@@ -6,3 +6,27 @@ __pycache__/
 # Checkpoint model besar (jika tidak ingin ikut ter-push ke GitHub)
 *.pth
 *.pt
+
+# Data sensitif, environment variables & kredensial
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+secrets.*
+*credentials*.json
+*service-account*.json
+ngrok.yml
+
+# File database lokal SQLite
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Media / snapshot hasil unggahan
+uploads/
+snapshots/

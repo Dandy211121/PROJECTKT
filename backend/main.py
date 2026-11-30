@@ -17,6 +17,15 @@ from fastapi import FastAPI, File, UploadFile, HTTPException, Query, WebSocket, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
+from database import (
+    get_all_cameras,
+    get_analytics_summary_from_db,
+    get_latest_camera_telemetry,
+    get_recent_analysis_sessions,
+    save_analysis_session,
+)
+from seed import seed_database
+
 # ==============================================================================
 # 1. Inisialisasi Aplikasi & Konfigurasi CORS
 # ==============================================================================
@@ -34,6 +43,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Inisialisasi schema SQLite & isi data dummy awal jika database masih kosong
+seed_database(force=False)
 
 # ==============================================================================
 # 2. Konfigurasi Device & Model
@@ -303,6 +315,7 @@ def home():
             "cctv_stream": "/api/v1/cctv/stream/{camera_id}",
             "cctv_websocket": "/api/v1/cctv/ws/{camera_id}",
             "analytics_summary": "/api/v1/analytics/summary",
+            "analytics_history": "/api/v1/analytics/history",
             "snapshot": "/api/v1/cctv/snapshot"
         }
     }
@@ -311,6 +324,7 @@ def home():
 @app.post("/predict-sliding-window-ensemble")
 async def detect_frame(
     file: UploadFile = File(...),
+    camera_id: Optional[str] = Query(None, description="ID kamera sumber (opsional)"),
     conf_threshold: float = Query(0.70, ge=0.40, le=0.99, description="Ambang batas kepercayaan"),
     iou_threshold: float = Query(0.35, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
     crop_size: int = Query(280, ge=150, le=600, description="Ukuran kotak pemindaian (px)"),
@@ -335,6 +349,12 @@ async def detect_frame(
             iou_threshold=iou_threshold
         )
         result["filename"] = file.filename
+        result["session_id"] = save_analysis_session(
+            result=result,
+            camera_id=camera_id,
+            source_type="upload",
+            filename=file.filename,
+        )
         return result
 
     except Exception as e:
@@ -342,36 +362,18 @@ async def detect_frame(
 
 @app.get("/api/v1/cctv/cameras")
 def get_cctv_cameras():
-    """Mengembalikan daftar kamera CCTV yang terdaftar pada sistem kebun"""
-    return [
-        {"id": "Cam A-01", "name": "Cam A-01 (Blok A)", "location": "Blok A - Sektor 1", "status": "online"},
-        {"id": "Cam A-02", "name": "Cam A-02 (Blok A)", "location": "Blok A - Sektor 2", "status": "online"},
-        {"id": "Cam B-01", "name": "Cam B-01 (Blok B)", "location": "Blok B - Pohon Muda", "status": "online"},
-        {"id": "Cam C-01", "name": "Cam C-01 (Blok C)", "location": "Blok C - Sektor Barat", "status": "online"},
-        {"id": "device", "name": "📷 Kamera HP / Webcam", "location": "Perangkat Pengguna", "status": "ready"}
-    ]
+    """Mengembalikan daftar kamera CCTV yang terdaftar pada database sistem kebun"""
+    return get_all_cameras()
 
 @app.get("/api/v1/analytics/summary")
 def get_analytics_summary():
-    """Menyediakan data ringkasan analitik buah kakao untuk visualisasi Dashboard & Analytics"""
-    return {
-        "timestamp": int(time.time()),
-        "total_monitored_trees": 48,
-        "total_detected_pods": 165,
-        "counts": {
-            "Mature": 94,
-            "Immature": 53,
-            "Overmature": 18
-        },
-        "percentages": {
-            "Mature": 56.97,
-            "Immature": 32.12,
-            "Overmature": 10.91
-        },
-        "harvest_readiness_score": 57.0,
-        "estimated_harvest_kg": 141.0,
-        "health_index": 89.1
-    }
+    """Menyediakan data ringkasan analitik buah kakao dari database untuk Dashboard & Analytics"""
+    return get_analytics_summary_from_db()
+
+@app.get("/api/v1/analytics/history")
+def get_analytics_history(limit: int = Query(20, ge=1, le=100, description="Jumlah riwayat analisis")):
+    """Mengembalikan riwayat sesi analisis AI yang tersimpan di database"""
+    return get_recent_analysis_sessions(limit=limit)
 
 # ==============================================================================
 # 6. Generator Stream CCTV (MJPEG) dengan Overlay Kotak
@@ -397,22 +399,25 @@ def generate_annotated_stream(camera_id: str):
         curr_time = time.strftime("%Y-%m-%d %H:%M:%S")
         draw.text((15, 12), f"LIVE: {camera_id} | {curr_time}", fill=(241, 245, 249))
 
-        # Contoh koordinat buah yang terdeteksi
-        sample_boxes = [
-            {"box": [120, 90, 260, 240], "label": "Mature", "conf": 94.2},
-            {"box": [380, 110, 500, 250], "label": "Immature", "conf": 89.5}
-        ]
-
-        for item in sample_boxes:
-            b = item["box"]
-            lbl = item["label"]
+        # Ambil koordinat deteksi terbaru untuk kamera ini dari database
+        telemetry = get_latest_camera_telemetry(camera_id)
+        for det in telemetry.get("detections", []):
+            box = det["box"]
+            b = [
+                box["x"],
+                box["y"],
+                box["x"] + box["width"],
+                box["y"] + box["height"],
+            ]
+            lbl = det["prediction"]
+            conf = det["confidence"]
             col = color_palette.get(lbl, (255, 255, 255))
 
             # Gambar Bounding Box
             draw.rectangle(b, outline=col, width=3)
             # Gambar Label Banner
             draw.rectangle([b[0], b[1] - 22, b[0] + 130, b[1]], fill=col)
-            draw.text((b[0] + 4, b[1] - 18), f"{lbl} {item['conf']}%", fill=(0, 0, 0))
+            draw.text((b[0] + 4, b[1] - 18), f"{lbl} {conf}%", fill=(0, 0, 0))
 
         buffer = io.BytesIO()
         img.save(buffer, format="JPEG", quality=80)
@@ -445,36 +450,8 @@ async def websocket_cctv(websocket: WebSocket, camera_id: str):
     print(f"[WS] Client terhubung ke kamera: {camera_id}")
     try:
         while True:
-            # Kirim telemetri periodik (misal setiap 2 detik)
-            telemetry_data = {
-                "timestamp": int(time.time()),
-                "camera_id": camera_id,
-                "status": "online",
-                "summary": {
-                    "total": 3,
-                    "mature": 2,
-                    "immature": 1,
-                    "overmature": 0
-                },
-                "detections": [
-                    {
-                        "id": 1,
-                        "box": {"x": 120, "y": 80, "width": 140, "height": 140},
-                        "box_normalized": {"left": "18.75%", "top": "22.22%", "width": "21.88%", "height": "38.89%"},
-                        "prediction": "Mature",
-                        "type": "ripe",
-                        "confidence": 94.65
-                    },
-                    {
-                        "id": 2,
-                        "box": {"x": 380, "y": 100, "width": 140, "height": 140},
-                        "box_normalized": {"left": "59.38%", "top": "27.78%", "width": "21.88%", "height": "38.89%"},
-                        "prediction": "Immature",
-                        "type": "unripe",
-                        "confidence": 88.30
-                    }
-                ]
-            }
+            # Kirim telemetri periodik dari database (setiap 2 detik)
+            telemetry_data = get_latest_camera_telemetry(camera_id)
             await websocket.send_json(telemetry_data)
             await asyncio.sleep(2.0)
     except WebSocketDisconnect:
@@ -483,13 +460,23 @@ async def websocket_cctv(websocket: WebSocket, camera_id: str):
         print(f"[WS] Error: {e}")
 
 @app.post("/api/v1/cctv/snapshot")
-async def save_snapshot(file: UploadFile = File(...)):
-    """Mengambil snapshot manual dan menghasilkan log deteksi"""
+async def save_snapshot(
+    file: UploadFile = File(...),
+    camera_id: Optional[str] = Query(None, description="ID kamera sumber (opsional)"),
+):
+    """Mengambil snapshot manual dan menyimpan log deteksi ke database"""
     contents = await file.read()
     image = Image.open(io.BytesIO(contents)).convert("RGB")
     result = run_sliding_window_detection(image=image)
+    session_id = save_analysis_session(
+        result=result,
+        camera_id=camera_id,
+        source_type="snapshot",
+        filename=file.filename,
+    )
     return {
         "status": "snapshot_saved",
+        "session_id": session_id,
         "timestamp": int(time.time()),
         "analysis": result
     }
