@@ -236,8 +236,8 @@ def run_sliding_window_detection(
 
     # 1. Kumpulkan seluruh jendela pemindaian multi-scale dengan edge snapping
     for raw_scale in valid_scales:
-        scale_crop = min(min_dim, max(112, raw_scale)) if min_dim < 112 else max(112, raw_scale)
-        scale_stride = max(40, min(int(scale_crop * stride_ratio), scale_crop // 2))
+        scale_crop = min(min_dim, max(80, raw_scale)) if min_dim < 80 else max(80, raw_scale)
+        scale_stride = max(25, min(int(scale_crop * stride_ratio), scale_crop // 2))
 
         y_positions = list(range(0, img_height - scale_crop + 1, scale_stride))
         x_positions = list(range(0, img_width - scale_crop + 1, scale_stride))
@@ -360,8 +360,8 @@ async def detect_frame(
     camera_id: Optional[str] = Query(None, description="ID kamera sumber (opsional)"),
     conf_threshold: float = Query(0.75, ge=0.40, le=0.99, description="Ambang batas kepercayaan"),
     iou_threshold: float = Query(0.25, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
-    crop_size: int = Query(280, ge=150, le=600, description="Ukuran kotak pemindaian (px)"),
-    stride: int = Query(96, ge=40, le=300, description="Pergeseran langkah pemindaian (px)")
+    crop_size: int = Query(280, ge=80, le=1600, description="Ukuran kotak pemindaian (px)"),
+    stride: int = Query(96, ge=25, le=800, description="Pergeseran langkah pemindaian (px)")
 ):
     """
     Endpoint utama deteksi objek buah kakao dan status kematangannya
