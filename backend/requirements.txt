@@ -9,3 +9,4 @@ pyngrok
 websockets
 pymysql
 python-dotenv
+gdown
