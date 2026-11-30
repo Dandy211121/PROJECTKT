@@ -89,13 +89,15 @@ def run_tests():
     assert len(telemetry["detections"]) >= 1
     print(f" [PASS] Riwayat Analisis & Telemetri DB aktif: {len(history)} sesi tersimpan")
 
-    # Test Simpan Sesi Baru ke DB terisolasi (tanpa mengotori DB utama)
-    import tempfile
-    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
-        tmp_db = tmp.name
-    old_db_env = os.environ.get("COCOA_DB_PATH")
+    # Test Simpan Sesi Baru ke DB MySQL terisolasi (tanpa mengotori DB utama)
+    import time
+    import pymysql
+    from database import get_db_config
+
+    test_db_name = f"cocoa_monitor_test_{int(time.time())}"
+    old_db_name = os.environ.get("DB_NAME")
     try:
-        os.environ["COCOA_DB_PATH"] = tmp_db
+        os.environ["DB_NAME"] = test_db_name
         seed_database(force=True)
         before = get_analytics_summary()
         save_analysis_session(
@@ -122,14 +124,26 @@ def run_tests():
         after = get_analytics_summary()
         assert after["total_detected_pods"] == before["total_detected_pods"] + 1
         assert after["counts"]["Mature"] == before["counts"]["Mature"] + 1
-        print(" [PASS] Penyimpanan sesi deteksi baru ke SQLite memengaruhi ringkasan analitik!")
+        print(" [PASS] Penyimpanan sesi deteksi baru ke MySQL memengaruhi ringkasan analitik!")
     finally:
-        if old_db_env is None:
-            os.environ.pop("COCOA_DB_PATH", None)
+        cfg = get_db_config()
+        conn = pymysql.connect(
+            host=cfg["host"],
+            port=cfg["port"],
+            user=cfg["user"],
+            password=cfg["password"],
+            autocommit=True,
+        )
+        try:
+            with conn.cursor() as cur:
+                cur.execute(f"DROP DATABASE IF EXISTS `{test_db_name}`;")
+        finally:
+            conn.close()
+
+        if old_db_name is None:
+            os.environ.pop("DB_NAME", None)
         else:
-            os.environ["COCOA_DB_PATH"] = old_db_env
-        if os.path.exists(tmp_db):
-            os.remove(tmp_db)
+            os.environ["DB_NAME"] = old_db_name
 
     print("\n==================================================================")
     print(" [SUCCESS] SELURUH LOGIKA SLIDING WINDOW, NMS & ENDPOINT VALID 100%!")

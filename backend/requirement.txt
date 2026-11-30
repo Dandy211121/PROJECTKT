@@ -6,4 +6,8 @@ Pillow
 numpy
 python-multipart
 pyngrok
-websockets
+websockets
+pymysql
+python-dotenv
+pymysql
+python-dotenv

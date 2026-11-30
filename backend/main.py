@@ -17,14 +17,24 @@ from fastapi import FastAPI, File, UploadFile, HTTPException, Query, WebSocket, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from database import (
-    get_all_cameras,
-    get_analytics_summary_from_db,
-    get_latest_camera_telemetry,
-    get_recent_analysis_sessions,
-    save_analysis_session,
-)
-from seed import seed_database
+try:
+    from backend.database import (
+        get_all_cameras,
+        get_analytics_summary_from_db,
+        get_latest_camera_telemetry,
+        get_recent_analysis_sessions,
+        save_analysis_session,
+    )
+    from backend.seed import seed_database
+except ImportError:
+    from database import (
+        get_all_cameras,
+        get_analytics_summary_from_db,
+        get_latest_camera_telemetry,
+        get_recent_analysis_sessions,
+        save_analysis_session,
+    )
+    from seed import seed_database
 
 # ==============================================================================
 # 1. Inisialisasi Aplikasi & Konfigurasi CORS
@@ -44,7 +54,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Inisialisasi schema SQLite & isi data dummy awal jika database masih kosong
+# Inisialisasi schema MySQL & isi data dummy awal jika database masih kosong
 seed_database(force=False)
 
 # ==============================================================================

@@ -7,3 +7,5 @@ numpy
 python-multipart
 pyngrok
 websockets
+pymysql
+python-dotenv
