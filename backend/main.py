@@ -211,36 +211,54 @@ def is_not_just_background(crop_img: Image.Image) -> bool:
 def run_sliding_window_detection(
     image: Image.Image,
     crop_size: int = 280,
-    stride: int = 140,
-    conf_threshold: float = 0.70,
-    iou_threshold: float = 0.35,
+    stride: int = 96,
+    conf_threshold: float = 0.75,
+    iou_threshold: float = 0.25,
     batch_size: int = 16
 ) -> Dict:
     """
-    Menjalankan sliding window dengan optimasi batching tensor
-    dilanjutkan dengan NMS post-processing.
+    Menjalankan multi-scale sliding window dengan edge snapping dan optimasi
+    batching tensor, filter kesepakatan ensemble, serta NMS post-processing.
     """
     img_width, img_height = image.size
+    min_dim = min(img_width, img_height)
 
-    # Penyesuaian ukuran crop jika resolusi gambar lebih kecil
-    effective_crop = min(crop_size, img_width, img_height)
-    effective_stride = max(50, min(stride, effective_crop // 2))
+    # Multi-scale scanning berdasarkan ukuran crop dasar
+    candidate_scales = [int(crop_size * 0.75), crop_size, int(crop_size * 1.35)]
+    valid_scales = [s for s in candidate_scales if s <= min_dim]
+    if not valid_scales:
+        valid_scales = [min(crop_size, img_width, img_height)]
+
+    stride_ratio = stride / float(crop_size)
 
     crops_tensors = []
     crops_metadata = []
 
-    # 1. Kumpulkan seluruh jendela pemindaian
-    for y in range(0, img_height - effective_crop + 1, effective_stride):
-        for x in range(0, img_width - effective_crop + 1, effective_stride):
-            box = (x, y, x + effective_crop, y + effective_crop)
-            crop_img = image.crop(box)
+    # 1. Kumpulkan seluruh jendela pemindaian multi-scale dengan edge snapping
+    for raw_scale in valid_scales:
+        scale_crop = min(min_dim, max(112, raw_scale)) if min_dim < 112 else max(112, raw_scale)
+        scale_stride = max(40, min(int(scale_crop * stride_ratio), scale_crop // 2))
 
-            if not is_not_just_background(crop_img):
-                continue
+        y_positions = list(range(0, img_height - scale_crop + 1, scale_stride))
+        x_positions = list(range(0, img_width - scale_crop + 1, scale_stride))
 
-            tensor = transform(crop_img)
-            crops_tensors.append(tensor)
-            crops_metadata.append((x, y, effective_crop, effective_crop))
+        # Edge snapping agar tepi bawah dan kanan gambar tetap terpindai
+        if y_positions and y_positions[-1] != img_height - scale_crop:
+            y_positions.append(img_height - scale_crop)
+        if x_positions and x_positions[-1] != img_width - scale_crop:
+            x_positions.append(img_width - scale_crop)
+
+        for y in y_positions:
+            for x in x_positions:
+                box = (x, y, x + scale_crop, y + scale_crop)
+                crop_img = image.crop(box)
+
+                if not is_not_just_background(crop_img):
+                    continue
+
+                tensor = transform(crop_img)
+                crops_tensors.append(tensor)
+                crops_metadata.append((x, y, scale_crop, scale_crop))
 
     raw_detections = []
 
@@ -257,8 +275,13 @@ def run_sliding_window_detection(
 
                 ensemble_probs = (prob_res + prob_eff) / 2.0
                 confidences, predicted_indices = torch.max(ensemble_probs, dim=1)
+                pred_res = torch.argmax(prob_res, dim=1)
+                pred_eff = torch.argmax(prob_eff, dim=1)
 
             for j in range(len(confidences)):
+                # Pastikan kedua model sepakat pada kelas kematangan yang sama
+                if pred_res[j].item() != pred_eff[j].item():
+                    continue
                 conf_val = confidences[j].item()
                 if conf_val >= conf_threshold:
                     x, y, w, h = crops_metadata[i + j]
@@ -335,10 +358,10 @@ def home():
 async def detect_frame(
     file: UploadFile = File(...),
     camera_id: Optional[str] = Query(None, description="ID kamera sumber (opsional)"),
-    conf_threshold: float = Query(0.70, ge=0.40, le=0.99, description="Ambang batas kepercayaan"),
-    iou_threshold: float = Query(0.35, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
+    conf_threshold: float = Query(0.75, ge=0.40, le=0.99, description="Ambang batas kepercayaan"),
+    iou_threshold: float = Query(0.25, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
     crop_size: int = Query(280, ge=150, le=600, description="Ukuran kotak pemindaian (px)"),
-    stride: int = Query(140, ge=50, le=300, description="Pergeseran langkah pemindaian (px)")
+    stride: int = Query(96, ge=40, le=300, description="Pergeseran langkah pemindaian (px)")
 ):
     """
     Endpoint utama deteksi objek buah kakao dan status kematangannya
