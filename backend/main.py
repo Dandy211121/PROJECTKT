@@ -214,6 +214,7 @@ def run_sliding_window_detection(
     stride: int = 96,
     conf_threshold: float = 0.75,
     iou_threshold: float = 0.25,
+    min_logit: float = 2.5,
     batch_size: int = 16
 ) -> Dict:
     """
@@ -223,13 +224,11 @@ def run_sliding_window_detection(
     img_width, img_height = image.size
     min_dim = min(img_width, img_height)
 
-    # Multi-scale scanning berdasarkan ukuran crop dasar
-    candidate_scales = [int(crop_size * 0.75), crop_size, int(crop_size * 1.35)]
+    # Multi-scale scanning berdasarkan ukuran crop dasar (tanpa skala 0.75x)
+    candidate_scales = [crop_size, int(crop_size * 1.35)]
     valid_scales = [s for s in candidate_scales if s <= min_dim]
     if not valid_scales:
         valid_scales = [min(crop_size, img_width, img_height)]
-
-    stride_ratio = stride / float(crop_size)
 
     crops_tensors = []
     crops_metadata = []
@@ -237,7 +236,7 @@ def run_sliding_window_detection(
     # 1. Kumpulkan seluruh jendela pemindaian multi-scale dengan edge snapping
     for raw_scale in valid_scales:
         scale_crop = min(min_dim, max(80, raw_scale)) if min_dim < 80 else max(80, raw_scale)
-        scale_stride = max(25, min(int(scale_crop * stride_ratio), scale_crop // 2))
+        scale_stride = max(25, min(stride, scale_crop // 2))
 
         y_positions = list(range(0, img_height - scale_crop + 1, scale_stride))
         x_positions = list(range(0, img_width - scale_crop + 1, scale_stride))
@@ -268,9 +267,11 @@ def run_sliding_window_detection(
             batch_chunk = torch.stack(crops_tensors[i:i + batch_size]).to(device)
             with torch.no_grad():
                 out_res = model_resnet(batch_chunk)
+                max_logit_res = torch.max(out_res, dim=1).values
                 prob_res = torch.softmax(out_res, dim=1)
 
                 out_eff = model_effnet(batch_chunk)
+                max_logit_eff = torch.max(out_eff, dim=1).values
                 prob_eff = torch.softmax(out_eff, dim=1)
 
                 ensemble_probs = (prob_res + prob_eff) / 2.0
@@ -279,6 +280,9 @@ def run_sliding_window_detection(
                 pred_eff = torch.argmax(prob_eff, dim=1)
 
             for j in range(len(confidences)):
+                # Tolak kandidat jika aktivasi mentah sebelum Softmax lemah pada salah satu model
+                if max_logit_res[j].item() < min_logit or max_logit_eff[j].item() < min_logit:
+                    continue
                 # Pastikan kedua model sepakat pada kelas kematangan yang sama
                 if pred_res[j].item() != pred_eff[j].item():
                     continue
@@ -361,7 +365,8 @@ async def detect_frame(
     conf_threshold: float = Query(0.75, ge=0.40, le=0.99, description="Ambang batas kepercayaan"),
     iou_threshold: float = Query(0.25, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
     crop_size: int = Query(280, ge=80, le=1600, description="Ukuran kotak pemindaian (px)"),
-    stride: int = Query(96, ge=25, le=800, description="Pergeseran langkah pemindaian (px)")
+    stride: int = Query(96, ge=25, le=800, description="Pergeseran langkah pemindaian (px)"),
+    min_logit: float = Query(2.5, ge=0.0, le=10.0, description="Ambang aktivasi mentah sebelum Softmax")
 ):
     """
     Endpoint utama deteksi objek buah kakao dan status kematangannya
@@ -379,7 +384,8 @@ async def detect_frame(
             crop_size=crop_size,
             stride=stride,
             conf_threshold=conf_threshold,
-            iou_threshold=iou_threshold
+            iou_threshold=iou_threshold,
+            min_logit=min_logit
         )
         result["filename"] = file.filename
         result["session_id"] = save_analysis_session(

@@ -76,15 +76,7 @@ export function CropCalibrationOverlay({
   const labelInsideTop = box.y < 30;
 
   return (
-    <div
-      className="cal-image-stage"
-      style={{
-        left: `${rect.offsetX}px`,
-        top: `${rect.offsetY}px`,
-        width: `${rect.renderedWidth}px`,
-        height: `${rect.renderedHeight}px`,
-      }}
-    >
+    <div className="cal-image-stage">
       <div
         className="cal-guide-box"
         style={{

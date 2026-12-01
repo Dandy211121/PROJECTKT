@@ -6,7 +6,6 @@ import { DetectionBoxesOverlay } from "../../components/common/index.js";
 export function ResultStage({
   img,
   resultImgRef,
-  resultRect,
   detectionResult,
   detectError,
   saved,
@@ -26,9 +25,9 @@ export function ResultStage({
   return (
     <div className="row r2">
       <Card>
-        <div className="cam big" style={{ position: "relative" }}>
-          {img ? (
-            <div className="ai-frame-wrap">
+        {img ? (
+          <div className="cam big ai-preview-container">
+            <div className="ai-img-stage">
               <img
                 ref={resultImgRef}
                 src={img}
@@ -37,14 +36,15 @@ export function ResultStage({
               />
               <DetectionBoxesOverlay
                 detections={detectionResult?.detections || []}
-                rect={resultRect}
                 wrapped
               />
             </div>
-          ) : (
+          </div>
+        ) : (
+          <div className="cam big">
             <Closeup />
-          )}
-        </div>
+          </div>
+        )}
         <div className="cal-result-toolbar">
           <p className="sub" style={{ margin: 0 }}>
             Bounding box otomatis dibuat oleh model PyTorch AI Ensemble backend.

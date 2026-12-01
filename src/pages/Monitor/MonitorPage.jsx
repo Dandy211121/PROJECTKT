@@ -6,6 +6,7 @@ import {
   DEFAULT_CROP_SIZE,
   DEFAULT_IOU_THRESHOLD,
   DEFAULT_CONF_THRESHOLD,
+  DEFAULT_MIN_LOGIT,
   clamp,
   getCameraCropStorageKey,
   loadSavedCropSize,
@@ -34,6 +35,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
   );
   const [camIou, setCamIou] = useState(DEFAULT_IOU_THRESHOLD);
   const [camConf, setCamConf] = useState(DEFAULT_CONF_THRESHOLD);
+  const [camMinLogit, setCamMinLogit] = useState(DEFAULT_MIN_LOGIT);
   const [calibratingSnapshotUrl, setCalibratingSnapshotUrl] = useState(null);
 
   const videoRef = useRef(null);
@@ -102,6 +104,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
               iouThreshold: camIou,
               cropSize: camCropSize,
               stride: camStride,
+              minLogit: camMinLogit,
               cameraId: selectedCameraId,
             });
             if (isCancelled) return;
@@ -140,6 +143,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
     camStride,
     camIou,
     camConf,
+    camMinLogit,
     selectedCameraId,
   ]);
 
@@ -162,12 +166,13 @@ export function Monitor({ go: _go, backendStatus, toast }) {
   };
 
   const applyCameraCalibration = () => {
-    const nextCrop = camCalibration.calibratedCropSize;
+    const { calibratedCropSize: nextCrop, autoStride } =
+      camCalibration.getCalibratedParams();
     saveCropSize(camStorageKey, nextCrop);
     setCamCropSize(nextCrop);
     setCalibratingSnapshotUrl(null);
     toast?.(
-      `Kalibrasi kamera (${selectedCameraId}) disimpan: ${nextCrop} px (Stride ${camCalibration.autoStride} px).`
+      `Kalibrasi kamera (${selectedCameraId}) disimpan: ${nextCrop} px (Stride ${autoStride} px).`
     );
   };
 
@@ -279,6 +284,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
           camStride={camStride}
           camIou={camIou}
           camConf={camConf}
+          camMinLogit={camMinLogit}
         />
       </div>
 
@@ -291,6 +297,8 @@ export function Monitor({ go: _go, backendStatus, toast }) {
         onIouChange={setCamIou}
         camConf={camConf}
         onConfChange={setCamConf}
+        camMinLogit={camMinLogit}
+        onMinLogitChange={setCamMinLogit}
         onApply={applyCameraCalibration}
         onClose={() => setCalibratingSnapshotUrl(null)}
       />

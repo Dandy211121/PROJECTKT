@@ -14,6 +14,8 @@ export function CameraCalibrationModal({
   onIouChange,
   camConf,
   onConfChange,
+  camMinLogit,
+  onMinLogitChange,
   onApply,
   onClose,
 }) {
@@ -39,8 +41,8 @@ export function CameraCalibrationModal({
           </button>
         </div>
 
-        <div className="cam big" style={{ position: "relative" }}>
-          <div className="ai-frame-wrap">
+        <div className="cam big ai-preview-container">
+          <div className="ai-img-stage">
             <img
               ref={snapshotImgRef}
               src={snapshotUrl}
@@ -68,6 +70,8 @@ export function CameraCalibrationModal({
           onIouChange={onIouChange}
           confThreshold={camConf}
           onConfChange={onConfChange}
+          minLogit={camMinLogit}
+          onMinLogitChange={onMinLogitChange}
         />
 
         <div className="acts c">

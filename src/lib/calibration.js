@@ -1,6 +1,7 @@
 export const DEFAULT_CROP_SIZE = 280;
 export const DEFAULT_IOU_THRESHOLD = 0.25;
 export const DEFAULT_CONF_THRESHOLD = 0.75;
+export const DEFAULT_MIN_LOGIT = 2.5;
 export const LAST_CROP_STORAGE_KEY = "kaora_last_crop_size";
 
 export function clamp(val, min, max) {
@@ -35,44 +36,23 @@ export function saveCropSize(storageKey = LAST_CROP_STORAGE_KEY, cropSize) {
 }
 
 /**
- * Menghitung area gambar aktual yang ter-render di dalam container object-fit: contain.
+ * Menghitung dimensi gambar aktual langsung dari getBoundingClientRect() elemen <img>.
  */
 export function computeRenderedImageRect(imgEl) {
   if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) {
     return null;
   }
-  const boxW = imgEl.clientWidth;
-  const boxH = imgEl.clientHeight;
-  if (!boxW || !boxH) return null;
-
-  const natRatio = imgEl.naturalWidth / imgEl.naturalHeight;
-  const boxRatio = boxW / boxH;
-
-  let renderedWidth;
-  let renderedHeight;
-  let offsetX;
-  let offsetY;
-
-  if (natRatio > boxRatio) {
-    renderedWidth = boxW;
-    renderedHeight = boxW / natRatio;
-    offsetX = 0;
-    offsetY = (boxH - renderedHeight) / 2;
-  } else {
-    renderedHeight = boxH;
-    renderedWidth = boxH * natRatio;
-    offsetX = (boxW - renderedWidth) / 2;
-    offsetY = 0;
-  }
+  const domRect = imgEl.getBoundingClientRect();
+  if (!domRect.width || !domRect.height) return null;
 
   return {
-    offsetX,
-    offsetY,
-    renderedWidth,
-    renderedHeight,
+    offsetX: 0,
+    offsetY: 0,
+    renderedWidth: domRect.width,
+    renderedHeight: domRect.height,
     naturalWidth: imgEl.naturalWidth,
     naturalHeight: imgEl.naturalHeight,
-    scaleRatio: imgEl.naturalWidth / renderedWidth,
+    scaleRatio: imgEl.naturalWidth / domRect.width,
   };
 }
 

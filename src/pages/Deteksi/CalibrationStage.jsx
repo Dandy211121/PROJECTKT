@@ -13,6 +13,8 @@ export function CalibrationStage({
   onIouChange,
   confThreshold,
   onConfChange,
+  minLogit,
+  onMinLogitChange,
   backendOnline,
   onRunDetection,
   onOpenFilePicker,
@@ -32,8 +34,8 @@ export function CalibrationStage({
         </Badge>
       </div>
 
-      <div className="cam big" style={{ position: "relative" }}>
-        <div className="ai-frame-wrap">
+      <div className="cam big ai-preview-container">
+        <div className="ai-img-stage">
           <img
             ref={previewImgRef}
             src={img}
@@ -61,6 +63,8 @@ export function CalibrationStage({
         onIouChange={onIouChange}
         confThreshold={confThreshold}
         onConfChange={onConfChange}
+        minLogit={minLogit}
+        onMinLogitChange={onMinLogitChange}
       />
 
       <div className="acts c">

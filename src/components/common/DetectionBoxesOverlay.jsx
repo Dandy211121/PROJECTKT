@@ -1,7 +1,7 @@
 import React from "react";
 import { formatPredictionLabel } from "../../lib/format.js";
 
-export function DetectionBoxesOverlay({ detections = [], rect = null, wrapped = false }) {
+export function DetectionBoxesOverlay({ detections = [], wrapped = false }) {
   const boxes = detections.map((det) => (
     <div
       key={det.id}
@@ -23,21 +23,5 @@ export function DetectionBoxesOverlay({ detections = [], rect = null, wrapped = 
     return boxes;
   }
 
-  return (
-    <div
-      className="ai-boxes-layer"
-      style={
-        rect
-          ? {
-              left: `${rect.offsetX}px`,
-              top: `${rect.offsetY}px`,
-              width: `${rect.renderedWidth}px`,
-              height: `${rect.renderedHeight}px`,
-            }
-          : { inset: 0 }
-      }
-    >
-      {boxes}
-    </div>
-  );
+  return <div className="ai-boxes-layer">{boxes}</div>;
 }

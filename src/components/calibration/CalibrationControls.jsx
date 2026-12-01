@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { clamp } from "../../lib/calibration.js";
+import { DEFAULT_MIN_LOGIT, clamp } from "../../lib/calibration.js";
 
 /**
  * Kontrol slider ukuran bingkai, info piksel kalibrasi, dan Pengaturan Lanjutan (accordion).
@@ -15,6 +15,8 @@ export function CalibrationControls({
   onIouChange,
   confThreshold,
   onConfChange,
+  minLogit = DEFAULT_MIN_LOGIT,
+  onMinLogitChange,
 }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -92,6 +94,28 @@ export function CalibrationControls({
                 value={confThreshold}
                 onChange={(e) => onConfChange(Number(e.target.value))}
               />
+            </div>
+
+            <div className="cal-adv-item">
+              <div className="cal-slider-head">
+                <label htmlFor="cal-logit-slider">
+                  Sensitivitas Filter Latar (<code>min_logit</code>)
+                </label>
+                <b>{minLogit.toFixed(1)}</b>
+              </div>
+              <input
+                id="cal-logit-slider"
+                type="range"
+                className="cal-range"
+                min={0.0}
+                max={6.0}
+                step={0.1}
+                value={minLogit}
+                onChange={(e) => onMinLogitChange?.(Number(e.target.value))}
+              />
+              <small className="mut">
+                Naikkan jika daun/batang masih terdeteksi; turunkan jika pencahayaan kebun redup.
+              </small>
             </div>
           </div>
         )}

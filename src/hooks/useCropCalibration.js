@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   DEFAULT_CROP_SIZE,
   LAST_CROP_STORAGE_KEY,
@@ -19,6 +19,7 @@ export function useCropCalibration(
 ) {
   const [rect, setRect] = useState(null);
   const [box, setBox] = useState({ x: 0, y: 0, size: 120 });
+  const initializedRef = useRef(false);
 
   const getBounds = useCallback((r) => {
     if (!r) return { minGuidePx: 40, maxGuidePx: 200 };
@@ -31,14 +32,17 @@ export function useCropCalibration(
   }, []);
 
   const syncRect = useCallback(
-    (recenter = false) => {
+    (forceRecenter = false) => {
       const nextRect = computeRenderedImageRect(imgRef.current);
       if (!nextRect) return;
       setRect(nextRect);
 
+      const shouldCenter = forceRecenter || !initializedRef.current;
+      initializedRef.current = true;
+
       const { minGuidePx, maxGuidePx } = getBounds(nextRect);
       setBox((prev) => {
-        if (recenter) {
+        if (shouldCenter) {
           const savedCrop = loadSavedCropSize(storageKey, DEFAULT_CROP_SIZE);
           const initialSize = clamp(
             Math.round(savedCrop / nextRect.scaleRatio),
@@ -63,6 +67,7 @@ export function useCropCalibration(
   );
 
   useEffect(() => {
+    initializedRef.current = false;
     if (!active || !imgSrc) {
       return;
     }
@@ -116,6 +121,20 @@ export function useCropCalibration(
     [rect, minGuidePx, maxGuidePx]
   );
 
+  const getCalibratedParams = useCallback(() => {
+    const el = imgRef.current;
+    if (el && el.naturalWidth > 0) {
+      const domRect = el.getBoundingClientRect();
+      if (domRect.width > 0) {
+        const scaleRatio = el.naturalWidth / domRect.width;
+        const calibratedCropSize = clamp(Math.round(box.size * scaleRatio), 80, 1600);
+        const autoStride = clamp(Math.round(calibratedCropSize * 0.35), 25, 800);
+        return { calibratedCropSize, autoStride };
+      }
+    }
+    return computeCalibratedParams(box.size, rect?.scaleRatio || 1);
+  }, [imgRef, box.size, rect]);
+
   const { calibratedCropSize, autoStride } = computeCalibratedParams(
     box.size,
     rect?.scaleRatio || 1
@@ -130,6 +149,7 @@ export function useCropCalibration(
     setGuideBoxSize,
     calibratedCropSize,
     autoStride,
+    getCalibratedParams,
     syncRect,
   };
 }

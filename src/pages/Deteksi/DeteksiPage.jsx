@@ -6,13 +6,13 @@ import {
   DEFAULT_CROP_SIZE,
   DEFAULT_IOU_THRESHOLD,
   DEFAULT_CONF_THRESHOLD,
+  DEFAULT_MIN_LOGIT,
   LAST_CROP_STORAGE_KEY,
   clamp,
   loadSavedCropSize,
   saveCropSize,
 } from "../../lib/calibration.js";
 import { useCropCalibration } from "../../hooks/useCropCalibration.js";
-import { useRenderedImageRect } from "../../hooks/useRenderedImageRect.js";
 import { useWebcamStream } from "../../hooks/useWebcamStream.js";
 import { PageHeader, Select } from "../../components/ui/index.js";
 import { CaptureStage } from "./CaptureStage.jsx";
@@ -32,6 +32,7 @@ export function Deteksi({ go, toast, backendStatus }) {
   const [saved, setSaved] = useState(false);
   const [iouThreshold, setIouThreshold] = useState(DEFAULT_IOU_THRESHOLD);
   const [confThreshold, setConfThreshold] = useState(DEFAULT_CONF_THRESHOLD);
+  const [minLogit, setMinLogit] = useState(DEFAULT_MIN_LOGIT);
 
   const videoRef = useRef(null);
   const previewImgRef = useRef(null);
@@ -43,12 +44,6 @@ export function Deteksi({ go, toast, backendStatus }) {
     img,
     LAST_CROP_STORAGE_KEY,
     st === "kalibrasi"
-  );
-
-  const resultRect = useRenderedImageRect(
-    resultImgRef,
-    st === "hasil" && Boolean(img),
-    detectionResult
   );
 
   const webcam = useWebcamStream({
@@ -76,6 +71,7 @@ export function Deteksi({ go, toast, backendStatus }) {
     );
     const nextIou = overrideParams.iouThreshold ?? iouThreshold;
     const nextConf = overrideParams.confThreshold ?? confThreshold;
+    const nextMinLogit = clamp(overrideParams.minLogit ?? minLogit, 0, 10);
 
     saveCropSize(LAST_CROP_STORAGE_KEY, cropSize);
 
@@ -94,6 +90,7 @@ export function Deteksi({ go, toast, backendStatus }) {
         iouThreshold: nextIou,
         cropSize,
         stride,
+        minLogit: nextMinLogit,
       });
       clearInterval(timer);
       setPr(100);
@@ -136,6 +133,9 @@ export function Deteksi({ go, toast, backendStatus }) {
           runAnalysis(blob, {
             cropSize: savedCrop,
             stride: clamp(Math.round(savedCrop * 0.35), 25, 800),
+            iouThreshold,
+            confThreshold,
+            minLogit,
           });
         }
       },
@@ -211,15 +211,19 @@ export function Deteksi({ go, toast, backendStatus }) {
           onIouChange={setIouThreshold}
           confThreshold={confThreshold}
           onConfChange={setConfThreshold}
+          minLogit={minLogit}
+          onMinLogitChange={setMinLogit}
           backendOnline={backendStatus?.online}
-          onRunDetection={() =>
+          onRunDetection={() => {
+            const { calibratedCropSize, autoStride } = calibration.getCalibratedParams();
             runAnalysis(fileObj, {
-              cropSize: calibration.calibratedCropSize,
-              stride: calibration.autoStride,
+              cropSize: calibratedCropSize,
+              stride: autoStride,
               iouThreshold,
               confThreshold,
-            })
-          }
+              minLogit,
+            });
+          }}
           onOpenFilePicker={() => fileInputRef.current?.click()}
           onReset={reset}
         />
@@ -231,7 +235,6 @@ export function Deteksi({ go, toast, backendStatus }) {
         <ResultStage
           img={img}
           resultImgRef={resultImgRef}
-          resultRect={resultRect}
           detectionResult={detectionResult}
           detectError={detectError}
           saved={saved}

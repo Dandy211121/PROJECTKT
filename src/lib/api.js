@@ -65,6 +65,7 @@ export async function detectFrameWithAI(imageBlobOrFile, {
   iouThreshold = 0.25,
   cropSize = 280,
   stride = 96,
+  minLogit = 2.5,
   cameraId = null,
 } = {}) {
   const formData = new FormData();
@@ -75,6 +76,7 @@ export async function detectFrameWithAI(imageBlobOrFile, {
     iou_threshold: String(iouThreshold),
     crop_size: String(cropSize),
     stride: String(stride),
+    min_logit: String(minLogit),
   });
   if (cameraId) {
     query.set("camera_id", String(cameraId));

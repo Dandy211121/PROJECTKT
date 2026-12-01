@@ -9,6 +9,7 @@ export function TelemetrySidebar({
   camStride,
   camIou,
   camConf,
+  camMinLogit,
 }) {
   return (
     <div>
@@ -72,7 +73,8 @@ export function TelemetrySidebar({
             <b>Kalibrasi Kamera ({selectedCameraId})</b>
             <small>
               Crop aktif: {camCropSize} px · Auto-Stride: {camStride} px · IoU:{" "}
-              {camIou.toFixed(2)} · Conf: {camConf.toFixed(2)}
+              {camIou.toFixed(2)} · Conf: {camConf.toFixed(2)} · Logit:{" "}
+              {(camMinLogit ?? 2.5).toFixed(1)}
             </small>
           </div>
         </div>

@@ -1,6 +1,7 @@
 /* Visual Guiding Frame Calibration */
 .cal-image-stage {
   position: absolute;
+  inset: 0;
   overflow: hidden;
   pointer-events: auto;
   z-index: 10;
