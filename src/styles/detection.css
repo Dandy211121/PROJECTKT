@@ -1,0 +1,250 @@
+.cam {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  background: #1c3a2a;
+}
+
+.cam.big {
+  aspect-ratio: 16 / 9;
+  max-height: 460px;
+  width: 100%;
+}
+
+.live {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  background: #D9534F;
+  color: #fff;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 11px;
+}
+
+.off {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  color: #9BAEA1;
+  background: #1b2a22;
+}
+
+/* AI Bounding Boxes Overlay */
+.ai-frame-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #18251D;
+}
+
+.ai-frame-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.ai-boxes-layer {
+  position: absolute;
+  pointer-events: none;
+}
+
+.ai-box {
+  position: absolute;
+  border: 2.5px solid #5EAD47;
+  box-sizing: border-box;
+  border-radius: 4px;
+  pointer-events: none;
+  transition: border-color 0.2s;
+}
+
+.ai-box.ripe {
+  border-color: #5EAD47;
+  background: rgba(94, 173, 71, 0.15);
+}
+
+.ai-box.unripe {
+  border-color: #E2B23F;
+  background: rgba(226, 178, 63, 0.15);
+}
+
+.ai-box.overripe {
+  border-color: #ED8B43;
+  background: rgba(237, 139, 67, 0.15);
+}
+
+.ai-box-lbl {
+  position: absolute;
+  top: -22px;
+  left: -2px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 3px;
+  white-space: nowrap;
+  line-height: 1.3;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.ai-box.ripe .ai-box-lbl {
+  background: #5EAD47;
+}
+
+.ai-box.unripe .ai-box-lbl {
+  background: #E2B23F;
+  color: #18251D;
+}
+
+.ai-box.overripe .ai-box-lbl {
+  background: #ED8B43;
+}
+
+/* Stream Image & Video */
+.cctv-stream-feed {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.webcam-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scaleX(1);
+}
+
+.webcam-video.mirror {
+  transform: scaleX(-1);
+}
+
+/* Live Device Player UI */
+.player-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0f1a14;
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.5);
+}
+
+.player-topbar {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.player-topbar > * {
+  pointer-events: auto;
+}
+
+.player-live-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(217, 83, 79, 0.9);
+  color: #fff;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  backdrop-filter: blur(6px);
+}
+
+.player-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  display: inline-block;
+  animation: pulse 1.2s infinite;
+}
+
+.player-bottombar {
+  position: absolute;
+  bottom: 12px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  z-index: 20;
+  background: rgba(15, 26, 20, 0.75);
+  backdrop-filter: blur(14px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.player-ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-ctrl-btn {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.player-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+  transform: translateY(-1px);
+}
+
+.player-ctrl-btn.active {
+  background: var(--lime);
+  color: #103B2A;
+  font-weight: 700;
+}
+
+.player-ctrl-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.player-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #9BAEA1;
+  text-align: center;
+  padding: 20px;
+}

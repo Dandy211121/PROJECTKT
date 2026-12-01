@@ -1,112 +1,56 @@
-import React, { useState, useEffect } from "react";
-import { Icon } from "./ui.jsx";
-import * as Pg from "./pages.jsx";
-import { checkBackendHealth } from "./lib/api.js";
-const MAIN = [
-  ["dashboard", "Dashboard", "grid"],
-  ["deteksi", "Deteksi Kakao", "scan"],
-  ["analisis", "Analisis Panen", "chart"],
-  ["monitor", "Live Monitor", "vid"],
-];
+import React, { useState } from "react";
+import { Dashboard, Deteksi, Analisis, Monitor } from "./pages/index.js";
+import { useHashRoute } from "./hooks/useHashRoute.js";
+import { useBackendHealth } from "./hooks/useBackendHealth.js";
+import { useToast } from "./hooks/useToast.js";
+import { Topbar } from "./components/layout/Topbar.jsx";
+import { Footer } from "./components/layout/Footer.jsx";
+import { Toast } from "./components/layout/Toast.jsx";
+
 const PAGES = {
-  dashboard: Pg.Dashboard,
-  deteksi: Pg.Deteksi,
-  analisis: Pg.Analisis,
-  monitor: Pg.Monitor,
+  dashboard: Dashboard,
+  deteksi: Deteksi,
+  analisis: Analisis,
+  monitor: Monitor,
 };
+
 export default function App() {
-  const read = () => location.hash.slice(1) || "dashboard";
-  const [pg, setPg] = useState(read),
-    [menu, setMenu] = useState(false),
-    [tm, setTm] = useState(""),
-    [backendStatus, setBackendStatus] = useState({ online: false, checking: true });
+  const { page, navigate } = useHashRoute();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { backendStatus, verifyBackend } = useBackendHealth();
+  const { message, toast } = useToast();
 
-  const verifyBackend = async () => {
-    const res = await checkBackendHealth();
-    setBackendStatus({ online: res.online, checking: false, data: res.data });
+  const go = (targetPage) => {
+    navigate(targetPage);
+    setMenuOpen(false);
   };
 
-  useEffect(() => {
+  const handleCheckBackend = () => {
     verifyBackend();
-    const interval = setInterval(verifyBackend, 8000);
-    return () => clearInterval(interval);
-  }, []);
+    toast(
+      backendStatus.online
+        ? "Backend AI Aktif & Tersambung (FastAPI 127.0.0.1:8000)"
+        : "Mencoba menghubungkan ulang ke backend..."
+    );
+  };
 
-  useEffect(() => {
-    const f = () => {
-      setPg(read());
-      window.scrollTo(0, 0);
-    };
-    addEventListener("hashchange", f);
-    return () => removeEventListener("hashchange", f);
-  }, []);
-  const go = (p) => {
-    location.hash = p;
-    setMenu(false);
-  };
-  const toast = (m) => {
-    setTm(m);
-    setTimeout(() => setTm(""), 2600);
-  };
-  const Page = PAGES[pg] || Pg.Dashboard;
-  const Item = ([k, l, i]) => (
-    <button
-      key={k}
-      className={"nl" + (pg === k ? " on" : "")}
-      onClick={() => go(k)}
-    >
-      <Icon n={i} s={17} />
-      {l}
-    </button>
-  );
+  const Page = PAGES[page] || Dashboard;
+
   return (
     <div className="shell">
-      <div className="top-wrap">
-        <header className="topbar">
-          <button className="brand" onClick={() => go("dashboard")}>
-            <i>
-              <Icon n="leaf" s={20} />
-            </i>
-            Kaora App
-          </button>
-          <nav className="links" aria-label="Navigasi utama">
-            {MAIN.map(Item)}
-          </nav>
-          <div className="right">
-            <button
-              className={`backend-pill ${backendStatus.online ? "online" : "offline"}`}
-              onClick={() => {
-                verifyBackend();
-                toast(backendStatus.online ? "Backend AI Aktif & Tersambung (FastAPI 127.0.0.1:8000)" : "Mencoba menghubungkan ulang ke backend...");
-              }}
-              title={backendStatus.online ? "Backend AI Aktif (FastAPI 127.0.0.1:8000)" : "Backend Offline - Klik untuk cek kembali"}
-            >
-              <span className="dot" />
-              <span>{backendStatus.online ? "Backend: Online" : "Backend: Offline"}</span>
-            </button>
-            <button
-              className="ib burger"
-              aria-label="Menu"
-              onClick={() => setMenu(!menu)}
-            >
-              <Icon n="menu" />
-            </button>
-          </div>
-        </header>
-        {menu && <div className="mob">{MAIN.map(Item)}</div>}
-      </div>
-      <main key={pg}>
+      <Topbar
+        currentPage={page}
+        menuOpen={menuOpen}
+        onToggleMenu={() => setMenuOpen((prev) => !prev)}
+        onNavigate={go}
+        backendStatus={backendStatus}
+        onCheckBackend={handleCheckBackend}
+      />
+      <main key={page}>
         <Page go={go} toast={toast} backendStatus={backendStatus} />
-        <footer>
-          <span>© 2026 Kaora App · {backendStatus.online ? "Backend PyTorch AI Ensemble Aktif" : "Mode Simulasi"}</span>
-          <span>{backendStatus.online ? "Status: Backend Terhubung (127.0.0.1:8000)" : "Backend: Terputus"}</span>
-        </footer>
+        <Footer backendOnline={backendStatus.online} />
       </main>
-      {tm && (
-        <div className="toast" role="status">
-          {tm}
-        </div>
-      )}
+      <Toast message={message} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import React, { useState, useRef } from "react";
-import { clamp } from "../lib/calibration.js";
+import React, { useRef } from "react";
+import { clamp } from "../../lib/calibration.js";
 
 /**
  * Overlay bingkai kalibrasi interaktif (drag & resize 1:1) di atas area gambar aktual.
@@ -110,105 +110,6 @@ export function CropCalibrationOverlay({
         >
           <span className="cal-resize-grip" />
         </button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Kontrol slider ukuran bingkai, info piksel kalibrasi, dan Pengaturan Lanjutan (accordion).
- */
-export function CalibrationControls({
-  guideBoxPx,
-  minGuidePx,
-  maxGuidePx,
-  onSliderChange,
-  calibratedCropSize,
-  autoStride,
-  iouThreshold,
-  onIouChange,
-  confThreshold,
-  onConfChange,
-}) {
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-
-  return (
-    <div className="cal-panel">
-      <div className="cal-slider-row">
-        <div className="cal-slider-head">
-          <label htmlFor="cal-crop-slider">Ukuran Bingkai Panduan</label>
-          <span className="cal-badge-chip">Auto-Overlap ~65%</span>
-        </div>
-        <input
-          id="cal-crop-slider"
-          type="range"
-          className="cal-range"
-          min={minGuidePx}
-          max={maxGuidePx}
-          value={clamp(Math.round(guideBoxPx), minGuidePx, maxGuidePx)}
-          onChange={(e) => onSliderChange(Number(e.target.value))}
-        />
-        <div className="cal-info-line">
-          Ukuran Kalibrasi: <b>{calibratedCropSize} px</b> (Auto-Stride:{" "}
-          <b>{autoStride} px</b>)
-        </div>
-      </div>
-
-      <div className="cal-accordion">
-        <button
-          type="button"
-          className="cal-accordion-btn"
-          aria-expanded={advancedOpen}
-          onClick={() => setAdvancedOpen((prev) => !prev)}
-        >
-          <span>Pengaturan Lanjutan</span>
-          <span className={`cal-chevron ${advancedOpen ? "open" : ""}`}>▾</span>
-        </button>
-
-        {advancedOpen && (
-          <div className="cal-accordion-body">
-            <div className="cal-adv-item">
-              <div className="cal-slider-head">
-                <label htmlFor="cal-iou-slider">
-                  Toleransi Buah Berdempetan (<code>iou_threshold</code>)
-                </label>
-                <b>{iouThreshold.toFixed(2)}</b>
-              </div>
-              <input
-                id="cal-iou-slider"
-                type="range"
-                className="cal-range"
-                min={0.1}
-                max={0.8}
-                step={0.05}
-                value={iouThreshold}
-                onChange={(e) => onIouChange(Number(e.target.value))}
-              />
-              <small className="mut">
-                Naikkan ke 0.40 jika banyak buah tumbuh menempel dalam satu tangkai.
-              </small>
-            </div>
-
-            <div className="cal-adv-item">
-              <div className="cal-slider-head">
-                <label htmlFor="cal-conf-slider">
-                  Ambang Keyakinan AI (<code>conf_threshold</code>)
-                </label>
-                <b>{confThreshold.toFixed(2)}</b>
-              </div>
-              <input
-                id="cal-conf-slider"
-                type="range"
-                className="cal-range"
-                min={0.4}
-                max={0.99}
-                step={0.01}
-                value={confThreshold}
-                onChange={(e) => onConfChange(Number(e.target.value))}
-              />
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
