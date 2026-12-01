@@ -11,11 +11,31 @@ from PIL import Image, ImageDraw, ImageFont
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torchvision import models, transforms
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+
+try:
+    from backend.database import (
+        get_all_cameras,
+        get_analytics_summary_from_db,
+        get_latest_camera_telemetry,
+        get_recent_analysis_sessions,
+        save_analysis_session,
+    )
+    from backend.seed import seed_database
+except ImportError:
+    from database import (
+        get_all_cameras,
+        get_analytics_summary_from_db,
+        get_latest_camera_telemetry,
+        get_recent_analysis_sessions,
+        save_analysis_session,
+    )
+    from seed import seed_database
 
 # ==============================================================================
 # 1. Inisialisasi Aplikasi & Konfigurasi CORS
@@ -34,6 +54,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Inisialisasi schema MySQL & isi data dummy awal jika database masih kosong
+seed_database(force=False)
 
 # ==============================================================================
 # 2. Konfigurasi Device & Model
@@ -118,6 +141,82 @@ def load_ensemble_models():
 
 model_resnet, model_effnet = load_ensemble_models()
 
+
+def _parse_centroid_array(path: str, expected_dim: int) -> torch.Tensor:
+    """Memuat file centroid .npy (dict per kelas atau array 2D) dan melakukan normalisasi L2."""
+    raw = np.load(path, allow_pickle=True)
+    if isinstance(raw, np.ndarray) and raw.ndim == 0 and isinstance(raw.item(), dict):
+        centroid_dict = raw.item()
+        missing = [name for name in class_names if name not in centroid_dict]
+        if missing:
+            raise ValueError(f"Kelas centroid tidak lengkap di {path}: {missing}")
+        arr = np.stack(
+            [np.asarray(centroid_dict[name], dtype=np.float32) for name in class_names],
+            axis=0,
+        )
+    else:
+        arr = np.asarray(raw, dtype=np.float32)
+
+    tensor = torch.from_numpy(arr).float().to(device)
+    expected_shape = (len(class_names), expected_dim)
+    if tuple(tensor.shape) != expected_shape:
+        raise ValueError(
+            f"Bentuk tensor centroid {path} tidak sesuai: {tuple(tensor.shape)} != {expected_shape}"
+        )
+    return F.normalize(tensor, p=2, dim=1)
+
+
+def load_ood_centroids():
+    """Memuat centroid vektor fitur ResNet18 dan EfficientNet-B0 untuk OOD filtering."""
+    res_path = os.path.join(BASE_DIR, "resnet18_centroids.npy")
+    eff_path = os.path.join(BASE_DIR, "efficientnet_b0_centroids.npy")
+
+    if not os.path.exists(res_path) or not os.path.exists(eff_path):
+        print(
+            "[WARN] File centroid OOD (.npy) tidak ditemukan "
+            f"(resnet={os.path.exists(res_path)}, effnet={os.path.exists(eff_path)}), "
+            "filter OOD dinonaktifkan."
+        )
+        return None, None
+
+    try:
+        c_res = _parse_centroid_array(res_path, expected_dim=512)
+        c_eff = _parse_centroid_array(eff_path, expected_dim=1280)
+        print("[SUCCESS] Centroid OOD (.npy) berhasil dimuat!")
+        return c_res, c_eff
+    except Exception as e:
+        print(f"[WARN] Gagal memuat centroid OOD (.npy): {e}")
+        return None, None
+
+
+centroids_res, centroids_eff = load_ood_centroids()
+
+
+def forward_resnet_with_features(model: nn.Module, x: torch.Tensor):
+    """Satu kali forward pass ResNet18 untuk mendapatkan logits dan fitur L2-normalized."""
+    x = model.conv1(x)
+    x = model.bn1(x)
+    x = model.relu(x)
+    x = model.maxpool(x)
+    x = model.layer1(x)
+    x = model.layer2(x)
+    x = model.layer3(x)
+    x = model.layer4(x)
+    x = model.avgpool(x)
+    feat = torch.flatten(x, 1)
+    logits = model.fc(feat)
+    return logits, F.normalize(feat, p=2, dim=1)
+
+
+def forward_effnet_with_features(model: nn.Module, x: torch.Tensor):
+    """Satu kali forward pass EfficientNet-B0 untuk mendapatkan logits dan fitur L2-normalized."""
+    x = model.features(x)
+    x = model.avgpool(x)
+    feat = torch.flatten(x, 1)
+    logits = model.classifier(feat)
+    return logits, F.normalize(feat, p=2, dim=1)
+
+
 transform = transforms.Compose([
     transforms.Resize((224, 224)),
     transforms.ToTensor(),
@@ -189,58 +288,115 @@ def is_not_just_background(crop_img: Image.Image) -> bool:
 def run_sliding_window_detection(
     image: Image.Image,
     crop_size: int = 280,
-    stride: int = 140,
-    conf_threshold: float = 0.70,
-    iou_threshold: float = 0.35,
+    stride: int = 96,
+    conf_threshold: float = 0.75,
+    iou_threshold: float = 0.25,
+    min_logit: float = 2.5,
+    min_similarity: float = 0.65,
+    min_sim_eff: Optional[float] = None,
     batch_size: int = 16
 ) -> Dict:
     """
-    Menjalankan sliding window dengan optimasi batching tensor
-    dilanjutkan dengan NMS post-processing.
+    Menjalankan multi-scale sliding window dengan edge snapping dan optimasi
+    batching tensor, filter kesepakatan ensemble, serta NMS post-processing.
     """
     img_width, img_height = image.size
+    min_dim = min(img_width, img_height)
 
-    # Penyesuaian ukuran crop jika resolusi gambar lebih kecil
-    effective_crop = min(crop_size, img_width, img_height)
-    effective_stride = max(50, min(stride, effective_crop // 2))
+    # Multi-scale scanning berdasarkan ukuran crop dasar (tanpa skala 0.75x)
+    candidate_scales = [crop_size, int(crop_size * 1.35)]
+    valid_scales = [s for s in candidate_scales if s <= min_dim]
+    if not valid_scales:
+        valid_scales = [min(crop_size, img_width, img_height)]
 
     crops_tensors = []
     crops_metadata = []
 
-    # 1. Kumpulkan seluruh jendela pemindaian
-    for y in range(0, img_height - effective_crop + 1, effective_stride):
-        for x in range(0, img_width - effective_crop + 1, effective_stride):
-            box = (x, y, x + effective_crop, y + effective_crop)
-            crop_img = image.crop(box)
+    # 1. Kumpulkan seluruh jendela pemindaian multi-scale dengan edge snapping
+    for raw_scale in valid_scales:
+        scale_crop = min(min_dim, max(80, raw_scale)) if min_dim < 80 else max(80, raw_scale)
+        scale_stride = max(25, min(stride, scale_crop // 2))
 
-            if not is_not_just_background(crop_img):
-                continue
+        y_positions = list(range(0, img_height - scale_crop + 1, scale_stride))
+        x_positions = list(range(0, img_width - scale_crop + 1, scale_stride))
 
-            tensor = transform(crop_img)
-            crops_tensors.append(tensor)
-            crops_metadata.append((x, y, effective_crop, effective_crop))
+        # Edge snapping agar tepi bawah dan kanan gambar tetap terpindai
+        if y_positions and y_positions[-1] != img_height - scale_crop:
+            y_positions.append(img_height - scale_crop)
+        if x_positions and x_positions[-1] != img_width - scale_crop:
+            x_positions.append(img_width - scale_crop)
+
+        for y in y_positions:
+            for x in x_positions:
+                box = (x, y, x + scale_crop, y + scale_crop)
+                crop_img = image.crop(box)
+
+                if not is_not_just_background(crop_img):
+                    continue
+
+                tensor = transform(crop_img)
+                crops_tensors.append(tensor)
+                crops_metadata.append((x, y, scale_crop, scale_crop))
 
     raw_detections = []
+    min_sim_res = min_similarity
+    active_min_sim_eff = (
+        min_sim_eff if min_sim_eff is not None else max(0.0, min_similarity - 0.40)
+    )
+    ood_enabled = (
+        centroids_res is not None
+        and centroids_eff is not None
+        and (min_sim_res > 0 or min_sim_eff is not None)
+    )
+    passed_logit_count = 0
+    passed_ood_count = 0
+    sim_res_vals = []
+    sim_eff_vals = []
 
     # 2. Eksekusi Inferensi dengan Batching (jauh lebih cepat daripada 1 per 1)
     if crops_tensors:
         for i in range(0, len(crops_tensors), batch_size):
             batch_chunk = torch.stack(crops_tensors[i:i + batch_size]).to(device)
             with torch.no_grad():
-                out_res = model_resnet(batch_chunk)
+                out_res, feat_res = forward_resnet_with_features(model_resnet, batch_chunk)
+                max_logit_res = torch.max(out_res, dim=1).values
                 prob_res = torch.softmax(out_res, dim=1)
 
-                out_eff = model_effnet(batch_chunk)
+                out_eff, feat_eff = forward_effnet_with_features(model_effnet, batch_chunk)
+                max_logit_eff = torch.max(out_eff, dim=1).values
                 prob_eff = torch.softmax(out_eff, dim=1)
+
+                if ood_enabled:
+                    sim_matrix_res = torch.matmul(feat_res, centroids_res.T)
+                    sim_matrix_eff = torch.matmul(feat_eff, centroids_eff.T)
 
                 ensemble_probs = (prob_res + prob_eff) / 2.0
                 confidences, predicted_indices = torch.max(ensemble_probs, dim=1)
+                pred_res = torch.argmax(prob_res, dim=1)
+                pred_eff = torch.argmax(prob_eff, dim=1)
 
             for j in range(len(confidences)):
+                # Tolak kandidat jika aktivasi mentah sebelum Softmax lemah pada salah satu model
+                if max_logit_res[j].item() < min_logit or max_logit_eff[j].item() < min_logit:
+                    continue
+                passed_logit_count += 1
+                # Pastikan kedua model sepakat pada kelas kematangan yang sama
+                if pred_res[j].item() != pred_eff[j].item():
+                    continue
                 conf_val = confidences[j].item()
                 if conf_val >= conf_threshold:
                     x, y, w, h = crops_metadata[i + j]
                     pred_idx = predicted_indices[j].item()
+
+                    if ood_enabled:
+                        sim_res_val = sim_matrix_res[j].max().item()
+                        sim_eff_val = sim_matrix_eff[j].max().item()
+                        sim_res_vals.append(sim_res_val)
+                        sim_eff_vals.append(sim_eff_val)
+                        if sim_res_val < min_sim_res or sim_eff_val < active_min_sim_eff:
+                            continue
+                    passed_ood_count += 1
+
                     label_name = class_names[pred_idx]
 
                     raw_detections.append({
@@ -254,6 +410,19 @@ def run_sliding_window_detection(
                             for k in range(len(class_names))
                         }
                     })
+
+    sim_res_range = (
+        f"{min(sim_res_vals):.3f}..{max(sim_res_vals):.3f}" if sim_res_vals else "n/a"
+    )
+    sim_eff_range = (
+        f"{min(sim_eff_vals):.3f}..{max(sim_eff_vals):.3f}" if sim_eff_vals else "n/a"
+    )
+    print(
+        f"[OOD] windows={len(crops_tensors)} | lolos_logit={passed_logit_count} | "
+        f"lolos_ood={passed_ood_count} (min_sim_res={min_sim_res:.2f}, "
+        f"min_sim_eff={active_min_sim_eff:.2f}) | "
+        f"sim_res={sim_res_range} | sim_eff={sim_eff_range}"
+    )
 
     # 3. Post-Processing: Reduksi Redundansi dengan NMS
     final_detections = apply_nms(raw_detections, iou_threshold=iou_threshold)
@@ -303,6 +472,7 @@ def home():
             "cctv_stream": "/api/v1/cctv/stream/{camera_id}",
             "cctv_websocket": "/api/v1/cctv/ws/{camera_id}",
             "analytics_summary": "/api/v1/analytics/summary",
+            "analytics_history": "/api/v1/analytics/history",
             "snapshot": "/api/v1/cctv/snapshot"
         }
     }
@@ -311,10 +481,14 @@ def home():
 @app.post("/predict-sliding-window-ensemble")
 async def detect_frame(
     file: UploadFile = File(...),
-    conf_threshold: float = Query(0.70, ge=0.40, le=0.99, description="Ambang batas kepercayaan"),
-    iou_threshold: float = Query(0.35, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
-    crop_size: int = Query(280, ge=150, le=600, description="Ukuran kotak pemindaian (px)"),
-    stride: int = Query(140, ge=50, le=300, description="Pergeseran langkah pemindaian (px)")
+    camera_id: Optional[str] = Query(None, description="ID kamera sumber (opsional)"),
+    conf_threshold: float = Query(0.75, ge=0.40, le=0.99, description="Ambang batas kepercayaan"),
+    iou_threshold: float = Query(0.25, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
+    crop_size: int = Query(280, ge=80, le=1600, description="Ukuran kotak pemindaian (px)"),
+    stride: int = Query(96, ge=25, le=800, description="Pergeseran langkah pemindaian (px)"),
+    min_logit: float = Query(2.5, ge=0.0, le=10.0, description="Ambang aktivasi mentah sebelum Softmax"),
+    min_similarity: float = Query(0.65, ge=0.0, le=1.0, description="Ambang kemiripan vektor fitur OOD"),
+    min_sim_eff: Optional[float] = Query(None, ge=-1.0, le=1.0, description="Ambang kemiripan vektor fitur OOD khusus EfficientNet-B0 (opsional)")
 ):
     """
     Endpoint utama deteksi objek buah kakao dan status kematangannya
@@ -332,9 +506,18 @@ async def detect_frame(
             crop_size=crop_size,
             stride=stride,
             conf_threshold=conf_threshold,
-            iou_threshold=iou_threshold
+            iou_threshold=iou_threshold,
+            min_logit=min_logit,
+            min_similarity=min_similarity,
+            min_sim_eff=min_sim_eff
         )
         result["filename"] = file.filename
+        result["session_id"] = save_analysis_session(
+            result=result,
+            camera_id=camera_id,
+            source_type="upload",
+            filename=file.filename,
+        )
         return result
 
     except Exception as e:
@@ -342,36 +525,18 @@ async def detect_frame(
 
 @app.get("/api/v1/cctv/cameras")
 def get_cctv_cameras():
-    """Mengembalikan daftar kamera CCTV yang terdaftar pada sistem kebun"""
-    return [
-        {"id": "Cam A-01", "name": "Cam A-01 (Blok A)", "location": "Blok A - Sektor 1", "status": "online"},
-        {"id": "Cam A-02", "name": "Cam A-02 (Blok A)", "location": "Blok A - Sektor 2", "status": "online"},
-        {"id": "Cam B-01", "name": "Cam B-01 (Blok B)", "location": "Blok B - Pohon Muda", "status": "online"},
-        {"id": "Cam C-01", "name": "Cam C-01 (Blok C)", "location": "Blok C - Sektor Barat", "status": "online"},
-        {"id": "device", "name": "📷 Kamera HP / Webcam", "location": "Perangkat Pengguna", "status": "ready"}
-    ]
+    """Mengembalikan daftar kamera CCTV yang terdaftar pada database sistem kebun"""
+    return get_all_cameras()
 
 @app.get("/api/v1/analytics/summary")
 def get_analytics_summary():
-    """Menyediakan data ringkasan analitik buah kakao untuk visualisasi Dashboard & Analytics"""
-    return {
-        "timestamp": int(time.time()),
-        "total_monitored_trees": 48,
-        "total_detected_pods": 165,
-        "counts": {
-            "Mature": 94,
-            "Immature": 53,
-            "Overmature": 18
-        },
-        "percentages": {
-            "Mature": 56.97,
-            "Immature": 32.12,
-            "Overmature": 10.91
-        },
-        "harvest_readiness_score": 57.0,
-        "estimated_harvest_kg": 141.0,
-        "health_index": 89.1
-    }
+    """Menyediakan data ringkasan analitik buah kakao dari database untuk Dashboard & Analytics"""
+    return get_analytics_summary_from_db()
+
+@app.get("/api/v1/analytics/history")
+def get_analytics_history(limit: int = Query(20, ge=1, le=100, description="Jumlah riwayat analisis")):
+    """Mengembalikan riwayat sesi analisis AI yang tersimpan di database"""
+    return get_recent_analysis_sessions(limit=limit)
 
 # ==============================================================================
 # 6. Generator Stream CCTV (MJPEG) dengan Overlay Kotak
@@ -397,22 +562,25 @@ def generate_annotated_stream(camera_id: str):
         curr_time = time.strftime("%Y-%m-%d %H:%M:%S")
         draw.text((15, 12), f"LIVE: {camera_id} | {curr_time}", fill=(241, 245, 249))
 
-        # Contoh koordinat buah yang terdeteksi
-        sample_boxes = [
-            {"box": [120, 90, 260, 240], "label": "Mature", "conf": 94.2},
-            {"box": [380, 110, 500, 250], "label": "Immature", "conf": 89.5}
-        ]
-
-        for item in sample_boxes:
-            b = item["box"]
-            lbl = item["label"]
+        # Ambil koordinat deteksi terbaru untuk kamera ini dari database
+        telemetry = get_latest_camera_telemetry(camera_id)
+        for det in telemetry.get("detections", []):
+            box = det["box"]
+            b = [
+                box["x"],
+                box["y"],
+                box["x"] + box["width"],
+                box["y"] + box["height"],
+            ]
+            lbl = det["prediction"]
+            conf = det["confidence"]
             col = color_palette.get(lbl, (255, 255, 255))
 
             # Gambar Bounding Box
             draw.rectangle(b, outline=col, width=3)
             # Gambar Label Banner
             draw.rectangle([b[0], b[1] - 22, b[0] + 130, b[1]], fill=col)
-            draw.text((b[0] + 4, b[1] - 18), f"{lbl} {item['conf']}%", fill=(0, 0, 0))
+            draw.text((b[0] + 4, b[1] - 18), f"{lbl} {conf}%", fill=(0, 0, 0))
 
         buffer = io.BytesIO()
         img.save(buffer, format="JPEG", quality=80)
@@ -445,36 +613,8 @@ async def websocket_cctv(websocket: WebSocket, camera_id: str):
     print(f"[WS] Client terhubung ke kamera: {camera_id}")
     try:
         while True:
-            # Kirim telemetri periodik (misal setiap 2 detik)
-            telemetry_data = {
-                "timestamp": int(time.time()),
-                "camera_id": camera_id,
-                "status": "online",
-                "summary": {
-                    "total": 3,
-                    "mature": 2,
-                    "immature": 1,
-                    "overmature": 0
-                },
-                "detections": [
-                    {
-                        "id": 1,
-                        "box": {"x": 120, "y": 80, "width": 140, "height": 140},
-                        "box_normalized": {"left": "18.75%", "top": "22.22%", "width": "21.88%", "height": "38.89%"},
-                        "prediction": "Mature",
-                        "type": "ripe",
-                        "confidence": 94.65
-                    },
-                    {
-                        "id": 2,
-                        "box": {"x": 380, "y": 100, "width": 140, "height": 140},
-                        "box_normalized": {"left": "59.38%", "top": "27.78%", "width": "21.88%", "height": "38.89%"},
-                        "prediction": "Immature",
-                        "type": "unripe",
-                        "confidence": 88.30
-                    }
-                ]
-            }
+            # Kirim telemetri periodik dari database (setiap 2 detik)
+            telemetry_data = get_latest_camera_telemetry(camera_id)
             await websocket.send_json(telemetry_data)
             await asyncio.sleep(2.0)
     except WebSocketDisconnect:
@@ -483,13 +623,23 @@ async def websocket_cctv(websocket: WebSocket, camera_id: str):
         print(f"[WS] Error: {e}")
 
 @app.post("/api/v1/cctv/snapshot")
-async def save_snapshot(file: UploadFile = File(...)):
-    """Mengambil snapshot manual dan menghasilkan log deteksi"""
+async def save_snapshot(
+    file: UploadFile = File(...),
+    camera_id: Optional[str] = Query(None, description="ID kamera sumber (opsional)"),
+):
+    """Mengambil snapshot manual dan menyimpan log deteksi ke database"""
     contents = await file.read()
     image = Image.open(io.BytesIO(contents)).convert("RGB")
     result = run_sliding_window_detection(image=image)
+    session_id = save_analysis_session(
+        result=result,
+        camera_id=camera_id,
+        source_type="snapshot",
+        filename=file.filename,
+    )
     return {
         "status": "snapshot_saved",
+        "session_id": session_id,
         "timestamp": int(time.time()),
         "analysis": result
     }

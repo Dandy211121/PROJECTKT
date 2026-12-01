@@ -1,0 +1,85 @@
+@media (max-width: 1100px) {
+  .links {
+    display: none;
+  }
+
+  .burger {
+    display: grid;
+  }
+
+  .mob {
+    display: flex;
+    flex-direction: column;
+    max-width: 1320px;
+    margin: 8px auto 0;
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 24px;
+    padding: 8px;
+    box-shadow: var(--sh);
+  }
+
+  .kpis {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .k5 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .r2,
+  .r3,
+  .r4 {
+    grid-template-columns: 1fr;
+  }
+
+  .cmp {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .top-wrap {
+    padding: 10px 12px 0;
+  }
+
+  main {
+    padding: 16px 12px 32px;
+  }
+
+  .kb {
+    display: none;
+  }
+
+  .kpis,
+  .k5,
+  .k4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .camgrid {
+    grid-template-columns: 1fr;
+  }
+
+  .hero {
+    min-height: 480px;
+    padding: 18px;
+    border-radius: 26px;
+  }
+
+  .hero h2 {
+    font-size: 26px;
+  }
+
+  .phead h1 {
+    font-size: 23px;
+  }
+
+  .kpi b {
+    font-size: 25px;
+  }
+
+  .strip {
+    gap: 14px;
+  }
+}

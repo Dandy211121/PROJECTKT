@@ -6,7 +6,7 @@ Backend API berbasis **FastAPI** dan **PyTorch** untuk deteksi objek dan klasifi
 
 ## 🚀 Fitur Utama
 
-1. **Batched Sliding Window Optimization**: Memecah gambar resolusi tinggi menjadi sub-jendela dengan eksekusi *batch tensor* (3x–5x lebih cepat dibanding per-crop).
+1. **Multi-Scale Batched Sliding Window Optimization**: Memecah gambar menjadi sub-jendela multi-skala (`0.75x`, `1.0x`, `1.35x` dari `crop_size`) dengan *edge snapping* pada tepi gambar dan eksekusi *batch tensor* (3x–5x lebih cepat dibanding per-crop), disertai filter kesepakatan kelas antara ResNet18 dan EfficientNet-B0.
 2. **Post-Processing NMS (Non-Maximum Suppression)**: Menghitung *Intersection over Union* (IoU) secara otomatis untuk menyaring kotak redundan dan hanya mempertahankan 1 bounding box terbaik per buah kakao.
 3. **Koordinat Responsif untuk Frontend**: Menyediakan koordinat piksel `(x, y, width, height)` serta koordinat persentase ternormalisasi `(left, top, width, height)` agar frontend React/HTML dapat langsung merender bounding box tanpa perhitungan manual.
 4. **CORS Enabled**: Sudah dilengkapi CORS middleware sehingga dapat dihubungkan langsung ke antarmuka web (Vite React / Mobile).
@@ -32,10 +32,10 @@ Backend API berbasis **FastAPI** dan **PyTorch** untuk deteksi objek dan klasifi
 ## 🛠️ Parameter Deteksi (`/api/v1/detect/frame`)
 
 * `file`: File gambar (multipart/form-data)
-* `conf_threshold` *(default: 0.70)*: Ambang batas keyakinan model (hanya buah dengan keyakinan $\ge 70\%$ yang lolos).
-* `iou_threshold` *(default: 0.35)*: Ambang batas overlap NMS (jika dua kotak bertumpuk lebih dari 35%, kotak dengan confidence lebih rendah akan dieliminasi).
-* `crop_size` *(default: 280)*: Ukuran jendela geser (piksel).
-* `stride` *(default: 140)*: Langkah pergeseran jendela (piksel).
+* `conf_threshold` *(default: 0.75)*: Ambang batas keyakinan model (hanya buah dengan keyakinan $\ge 75\%$ yang lolos dan disepakati oleh kedua model ensemble).
+* `iou_threshold` *(default: 0.25)*: Ambang batas overlap NMS (jika dua kotak bertumpuk lebih dari 25%, kotak dengan confidence lebih rendah akan dieliminasi).
+* `crop_size` *(default: 280)*: Ukuran jendela geser dasar (piksel). Pemindaian *Multi-Scale Sliding Window* secara otomatis memindai skala `0.75x`, `1.0x`, dan `1.35x` dari `crop_size` (dengan batas minimum 112 px serta *edge snapping* ke tepi gambar).
+* `stride` *(default: 96)*: Langkah pergeseran jendela dasar (piksel, menyesuaikan rasio pada setiap skala).
 
 ---
 

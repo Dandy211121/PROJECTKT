@@ -13,7 +13,17 @@ def run_tests():
     print(" [1/3] VERIFIKASI ALGORITMA MATEMATIKA IoU & NMS")
     print("==================================================================")
     # Import fungsi dari main.py
-    from main import compute_iou, apply_nms, is_not_just_background, home, get_cctv_cameras, get_analytics_summary
+    from main import (
+        compute_iou,
+        apply_nms,
+        is_not_just_background,
+        home,
+        get_cctv_cameras,
+        get_analytics_summary,
+        get_analytics_history,
+    )
+    from database import get_latest_camera_telemetry, save_analysis_session
+    from seed import seed_database
 
     # Uji 1: Dua kotak identik (IoU harus 1.0)
     iou_identical = compute_iou([50, 50, 150, 150], [50, 50, 150, 150])
@@ -67,8 +77,73 @@ def run_tests():
     summary = get_analytics_summary()
     assert "harvest_readiness_score" in summary
     assert "counts" in summary
+    assert summary["total_detected_pods"] >= 165
     print(f" [PASS] Endpoint Analytics (GET /api/v1/analytics/summary) aktif:")
     print(f"        -> Total Pods: {summary['total_detected_pods']}, Kematangan: {summary['percentages']['Mature']}%")
+
+    # Test Analytics History & Camera Telemetry from DB
+    history = get_analytics_history(limit=10)
+    assert len(history) >= 4
+    telemetry = get_latest_camera_telemetry("Cam A-01")
+    assert telemetry["camera_id"] == "Cam A-01"
+    assert len(telemetry["detections"]) >= 1
+    print(f" [PASS] Riwayat Analisis & Telemetri DB aktif: {len(history)} sesi tersimpan")
+
+    # Test Simpan Sesi Baru ke DB MySQL terisolasi (tanpa mengotori DB utama)
+    import time
+    import pymysql
+    from database import get_db_config
+
+    test_db_name = f"cocoa_monitor_test_{int(time.time())}"
+    old_db_name = os.environ.get("DB_NAME")
+    try:
+        os.environ["DB_NAME"] = test_db_name
+        seed_database(force=True)
+        before = get_analytics_summary()
+        save_analysis_session(
+            result={
+                "image_size": {"width": 640, "height": 360},
+                "raw_candidate_boxes": 2,
+                "total_detected_regions": 1,
+                "counts": {"Mature": 1, "Immature": 0, "Overmature": 0},
+                "detections": [
+                    {
+                        "box": {"x": 10, "y": 20, "width": 100, "height": 100},
+                        "box_normalized": {"left": "1.56%", "top": "5.56%", "width": "15.62%", "height": "27.78%"},
+                        "prediction": "Mature",
+                        "type": "ripe",
+                        "confidence": 96.5,
+                        "probabilities": {"Immature": 1.5, "Mature": 96.5, "Overmature": 2.0},
+                    }
+                ],
+            },
+            camera_id="Cam A-01",
+            source_type="upload",
+            filename="test_pod.jpg",
+        )
+        after = get_analytics_summary()
+        assert after["total_detected_pods"] == before["total_detected_pods"] + 1
+        assert after["counts"]["Mature"] == before["counts"]["Mature"] + 1
+        print(" [PASS] Penyimpanan sesi deteksi baru ke MySQL memengaruhi ringkasan analitik!")
+    finally:
+        cfg = get_db_config()
+        conn = pymysql.connect(
+            host=cfg["host"],
+            port=cfg["port"],
+            user=cfg["user"],
+            password=cfg["password"],
+            autocommit=True,
+        )
+        try:
+            with conn.cursor() as cur:
+                cur.execute(f"DROP DATABASE IF EXISTS `{test_db_name}`;")
+        finally:
+            conn.close()
+
+        if old_db_name is None:
+            os.environ.pop("DB_NAME", None)
+        else:
+            os.environ["DB_NAME"] = old_db_name
 
     print("\n==================================================================")
     print(" [SUCCESS] SELURUH LOGIKA SLIDING WINDOW, NMS & ENDPOINT VALID 100%!")
