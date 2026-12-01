@@ -293,6 +293,7 @@ def run_sliding_window_detection(
     iou_threshold: float = 0.25,
     min_logit: float = 2.5,
     min_similarity: float = 0.65,
+    min_sim_eff: Optional[float] = None,
     batch_size: int = 16
 ) -> Dict:
     """
@@ -338,7 +339,15 @@ def run_sliding_window_detection(
                 crops_metadata.append((x, y, scale_crop, scale_crop))
 
     raw_detections = []
-    ood_enabled = centroids_res is not None and centroids_eff is not None and min_similarity > 0
+    min_sim_res = min_similarity
+    active_min_sim_eff = (
+        min_sim_eff if min_sim_eff is not None else max(0.0, min_similarity - 0.40)
+    )
+    ood_enabled = (
+        centroids_res is not None
+        and centroids_eff is not None
+        and (min_sim_res > 0 or min_sim_eff is not None)
+    )
     passed_logit_count = 0
     passed_ood_count = 0
     sim_res_vals = []
@@ -380,11 +389,11 @@ def run_sliding_window_detection(
                     pred_idx = predicted_indices[j].item()
 
                     if ood_enabled:
-                        sim_res_val = sim_matrix_res[j, pred_idx].item()
-                        sim_eff_val = sim_matrix_eff[j, pred_idx].item()
+                        sim_res_val = sim_matrix_res[j].max().item()
+                        sim_eff_val = sim_matrix_eff[j].max().item()
                         sim_res_vals.append(sim_res_val)
                         sim_eff_vals.append(sim_eff_val)
-                        if sim_res_val < min_similarity or sim_eff_val < min_similarity:
+                        if sim_res_val < min_sim_res or sim_eff_val < active_min_sim_eff:
                             continue
                     passed_ood_count += 1
 
@@ -410,7 +419,8 @@ def run_sliding_window_detection(
     )
     print(
         f"[OOD] windows={len(crops_tensors)} | lolos_logit={passed_logit_count} | "
-        f"lolos_ood={passed_ood_count} (min_sim={min_similarity:.2f}) | "
+        f"lolos_ood={passed_ood_count} (min_sim_res={min_sim_res:.2f}, "
+        f"min_sim_eff={active_min_sim_eff:.2f}) | "
         f"sim_res={sim_res_range} | sim_eff={sim_eff_range}"
     )
 
@@ -477,7 +487,8 @@ async def detect_frame(
     crop_size: int = Query(280, ge=80, le=1600, description="Ukuran kotak pemindaian (px)"),
     stride: int = Query(96, ge=25, le=800, description="Pergeseran langkah pemindaian (px)"),
     min_logit: float = Query(2.5, ge=0.0, le=10.0, description="Ambang aktivasi mentah sebelum Softmax"),
-    min_similarity: float = Query(0.65, ge=0.0, le=1.0, description="Ambang kemiripan vektor fitur OOD")
+    min_similarity: float = Query(0.65, ge=0.0, le=1.0, description="Ambang kemiripan vektor fitur OOD"),
+    min_sim_eff: Optional[float] = Query(None, ge=-1.0, le=1.0, description="Ambang kemiripan vektor fitur OOD khusus EfficientNet-B0 (opsional)")
 ):
     """
     Endpoint utama deteksi objek buah kakao dan status kematangannya
@@ -497,7 +508,8 @@ async def detect_frame(
             conf_threshold=conf_threshold,
             iou_threshold=iou_threshold,
             min_logit=min_logit,
-            min_similarity=min_similarity
+            min_similarity=min_similarity,
+            min_sim_eff=min_sim_eff
         )
         result["filename"] = file.filename
         result["session_id"] = save_analysis_session(
