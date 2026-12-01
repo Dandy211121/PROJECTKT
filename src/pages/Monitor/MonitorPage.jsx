@@ -7,6 +7,7 @@ import {
   DEFAULT_IOU_THRESHOLD,
   DEFAULT_CONF_THRESHOLD,
   DEFAULT_MIN_LOGIT,
+  DEFAULT_MIN_SIMILARITY,
   clamp,
   getCameraCropStorageKey,
   loadSavedCropSize,
@@ -36,6 +37,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
   const [camIou, setCamIou] = useState(DEFAULT_IOU_THRESHOLD);
   const [camConf, setCamConf] = useState(DEFAULT_CONF_THRESHOLD);
   const [camMinLogit, setCamMinLogit] = useState(DEFAULT_MIN_LOGIT);
+  const [camMinSimilarity, setCamMinSimilarity] = useState(DEFAULT_MIN_SIMILARITY);
   const [calibratingSnapshotUrl, setCalibratingSnapshotUrl] = useState(null);
 
   const videoRef = useRef(null);
@@ -105,6 +107,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
               cropSize: camCropSize,
               stride: camStride,
               minLogit: camMinLogit,
+              minSimilarity: camMinSimilarity,
               cameraId: selectedCameraId,
             });
             if (isCancelled) return;
@@ -144,6 +147,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
     camIou,
     camConf,
     camMinLogit,
+    camMinSimilarity,
     selectedCameraId,
   ]);
 
@@ -285,6 +289,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
           camIou={camIou}
           camConf={camConf}
           camMinLogit={camMinLogit}
+          camMinSimilarity={camMinSimilarity}
         />
       </div>
 
@@ -299,6 +304,8 @@ export function Monitor({ go: _go, backendStatus, toast }) {
         onConfChange={setCamConf}
         camMinLogit={camMinLogit}
         onMinLogitChange={setCamMinLogit}
+        camMinSimilarity={camMinSimilarity}
+        onMinSimilarityChange={setCamMinSimilarity}
         onApply={applyCameraCalibration}
         onClose={() => setCalibratingSnapshotUrl(null)}
       />

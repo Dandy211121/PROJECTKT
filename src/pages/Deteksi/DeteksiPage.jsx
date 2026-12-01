@@ -7,6 +7,7 @@ import {
   DEFAULT_IOU_THRESHOLD,
   DEFAULT_CONF_THRESHOLD,
   DEFAULT_MIN_LOGIT,
+  DEFAULT_MIN_SIMILARITY,
   LAST_CROP_STORAGE_KEY,
   clamp,
   loadSavedCropSize,
@@ -33,6 +34,7 @@ export function Deteksi({ go, toast, backendStatus }) {
   const [iouThreshold, setIouThreshold] = useState(DEFAULT_IOU_THRESHOLD);
   const [confThreshold, setConfThreshold] = useState(DEFAULT_CONF_THRESHOLD);
   const [minLogit, setMinLogit] = useState(DEFAULT_MIN_LOGIT);
+  const [minSimilarity, setMinSimilarity] = useState(DEFAULT_MIN_SIMILARITY);
 
   const videoRef = useRef(null);
   const previewImgRef = useRef(null);
@@ -72,6 +74,11 @@ export function Deteksi({ go, toast, backendStatus }) {
     const nextIou = overrideParams.iouThreshold ?? iouThreshold;
     const nextConf = overrideParams.confThreshold ?? confThreshold;
     const nextMinLogit = clamp(overrideParams.minLogit ?? minLogit, 0, 10);
+    const nextMinSimilarity = clamp(
+      overrideParams.minSimilarity ?? minSimilarity,
+      0,
+      1
+    );
 
     saveCropSize(LAST_CROP_STORAGE_KEY, cropSize);
 
@@ -91,6 +98,7 @@ export function Deteksi({ go, toast, backendStatus }) {
         cropSize,
         stride,
         minLogit: nextMinLogit,
+        minSimilarity: nextMinSimilarity,
       });
       clearInterval(timer);
       setPr(100);
@@ -136,6 +144,7 @@ export function Deteksi({ go, toast, backendStatus }) {
             iouThreshold,
             confThreshold,
             minLogit,
+            minSimilarity,
           });
         }
       },
@@ -213,6 +222,8 @@ export function Deteksi({ go, toast, backendStatus }) {
           onConfChange={setConfThreshold}
           minLogit={minLogit}
           onMinLogitChange={setMinLogit}
+          minSimilarity={minSimilarity}
+          onMinSimilarityChange={setMinSimilarity}
           backendOnline={backendStatus?.online}
           onRunDetection={() => {
             const { calibratedCropSize, autoStride } = calibration.getCalibratedParams();
@@ -222,6 +233,7 @@ export function Deteksi({ go, toast, backendStatus }) {
               iouThreshold,
               confThreshold,
               minLogit,
+              minSimilarity,
             });
           }}
           onOpenFilePicker={() => fileInputRef.current?.click()}

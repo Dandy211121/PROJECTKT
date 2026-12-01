@@ -2,6 +2,7 @@ export const DEFAULT_CROP_SIZE = 280;
 export const DEFAULT_IOU_THRESHOLD = 0.25;
 export const DEFAULT_CONF_THRESHOLD = 0.75;
 export const DEFAULT_MIN_LOGIT = 2.5;
+export const DEFAULT_MIN_SIMILARITY = 0.65;
 export const LAST_CROP_STORAGE_KEY = "kaora_last_crop_size";
 
 export function clamp(val, min, max) {

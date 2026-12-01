@@ -15,6 +15,8 @@ export function CalibrationStage({
   onConfChange,
   minLogit,
   onMinLogitChange,
+  minSimilarity,
+  onMinSimilarityChange,
   backendOnline,
   onRunDetection,
   onOpenFilePicker,
@@ -65,6 +67,8 @@ export function CalibrationStage({
         onConfChange={onConfChange}
         minLogit={minLogit}
         onMinLogitChange={onMinLogitChange}
+        minSimilarity={minSimilarity}
+        onMinSimilarityChange={onMinSimilarityChange}
       />
 
       <div className="acts c">

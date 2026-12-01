@@ -10,6 +10,7 @@ export function TelemetrySidebar({
   camIou,
   camConf,
   camMinLogit,
+  camMinSimilarity,
 }) {
   return (
     <div>
@@ -74,7 +75,8 @@ export function TelemetrySidebar({
             <small>
               Crop aktif: {camCropSize} px · Auto-Stride: {camStride} px · IoU:{" "}
               {camIou.toFixed(2)} · Conf: {camConf.toFixed(2)} · Logit:{" "}
-              {(camMinLogit ?? 2.5).toFixed(1)}
+              {(camMinLogit ?? 2.5).toFixed(1)} · Sim:{" "}
+              {(camMinSimilarity ?? 0.65).toFixed(2)}
             </small>
           </div>
         </div>

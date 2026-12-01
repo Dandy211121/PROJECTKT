@@ -16,6 +16,8 @@ export function CameraCalibrationModal({
   onConfChange,
   camMinLogit,
   onMinLogitChange,
+  camMinSimilarity,
+  onMinSimilarityChange,
   onApply,
   onClose,
 }) {
@@ -72,6 +74,8 @@ export function CameraCalibrationModal({
           onConfChange={onConfChange}
           minLogit={camMinLogit}
           onMinLogitChange={onMinLogitChange}
+          minSimilarity={camMinSimilarity}
+          onMinSimilarityChange={onMinSimilarityChange}
         />
 
         <div className="acts c">

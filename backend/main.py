@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torchvision import models, transforms
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -140,6 +141,82 @@ def load_ensemble_models():
 
 model_resnet, model_effnet = load_ensemble_models()
 
+
+def _parse_centroid_array(path: str, expected_dim: int) -> torch.Tensor:
+    """Memuat file centroid .npy (dict per kelas atau array 2D) dan melakukan normalisasi L2."""
+    raw = np.load(path, allow_pickle=True)
+    if isinstance(raw, np.ndarray) and raw.ndim == 0 and isinstance(raw.item(), dict):
+        centroid_dict = raw.item()
+        missing = [name for name in class_names if name not in centroid_dict]
+        if missing:
+            raise ValueError(f"Kelas centroid tidak lengkap di {path}: {missing}")
+        arr = np.stack(
+            [np.asarray(centroid_dict[name], dtype=np.float32) for name in class_names],
+            axis=0,
+        )
+    else:
+        arr = np.asarray(raw, dtype=np.float32)
+
+    tensor = torch.from_numpy(arr).float().to(device)
+    expected_shape = (len(class_names), expected_dim)
+    if tuple(tensor.shape) != expected_shape:
+        raise ValueError(
+            f"Bentuk tensor centroid {path} tidak sesuai: {tuple(tensor.shape)} != {expected_shape}"
+        )
+    return F.normalize(tensor, p=2, dim=1)
+
+
+def load_ood_centroids():
+    """Memuat centroid vektor fitur ResNet18 dan EfficientNet-B0 untuk OOD filtering."""
+    res_path = os.path.join(BASE_DIR, "resnet18_centroids.npy")
+    eff_path = os.path.join(BASE_DIR, "efficientnet_b0_centroids.npy")
+
+    if not os.path.exists(res_path) or not os.path.exists(eff_path):
+        print(
+            "[WARN] File centroid OOD (.npy) tidak ditemukan "
+            f"(resnet={os.path.exists(res_path)}, effnet={os.path.exists(eff_path)}), "
+            "filter OOD dinonaktifkan."
+        )
+        return None, None
+
+    try:
+        c_res = _parse_centroid_array(res_path, expected_dim=512)
+        c_eff = _parse_centroid_array(eff_path, expected_dim=1280)
+        print("[SUCCESS] Centroid OOD (.npy) berhasil dimuat!")
+        return c_res, c_eff
+    except Exception as e:
+        print(f"[WARN] Gagal memuat centroid OOD (.npy): {e}")
+        return None, None
+
+
+centroids_res, centroids_eff = load_ood_centroids()
+
+
+def forward_resnet_with_features(model: nn.Module, x: torch.Tensor):
+    """Satu kali forward pass ResNet18 untuk mendapatkan logits dan fitur L2-normalized."""
+    x = model.conv1(x)
+    x = model.bn1(x)
+    x = model.relu(x)
+    x = model.maxpool(x)
+    x = model.layer1(x)
+    x = model.layer2(x)
+    x = model.layer3(x)
+    x = model.layer4(x)
+    x = model.avgpool(x)
+    feat = torch.flatten(x, 1)
+    logits = model.fc(feat)
+    return logits, F.normalize(feat, p=2, dim=1)
+
+
+def forward_effnet_with_features(model: nn.Module, x: torch.Tensor):
+    """Satu kali forward pass EfficientNet-B0 untuk mendapatkan logits dan fitur L2-normalized."""
+    x = model.features(x)
+    x = model.avgpool(x)
+    feat = torch.flatten(x, 1)
+    logits = model.classifier(feat)
+    return logits, F.normalize(feat, p=2, dim=1)
+
+
 transform = transforms.Compose([
     transforms.Resize((224, 224)),
     transforms.ToTensor(),
@@ -215,6 +292,7 @@ def run_sliding_window_detection(
     conf_threshold: float = 0.75,
     iou_threshold: float = 0.25,
     min_logit: float = 2.5,
+    min_similarity: float = 0.65,
     batch_size: int = 16
 ) -> Dict:
     """
@@ -260,19 +338,28 @@ def run_sliding_window_detection(
                 crops_metadata.append((x, y, scale_crop, scale_crop))
 
     raw_detections = []
+    ood_enabled = centroids_res is not None and centroids_eff is not None and min_similarity > 0
+    passed_logit_count = 0
+    passed_ood_count = 0
+    sim_res_vals = []
+    sim_eff_vals = []
 
     # 2. Eksekusi Inferensi dengan Batching (jauh lebih cepat daripada 1 per 1)
     if crops_tensors:
         for i in range(0, len(crops_tensors), batch_size):
             batch_chunk = torch.stack(crops_tensors[i:i + batch_size]).to(device)
             with torch.no_grad():
-                out_res = model_resnet(batch_chunk)
+                out_res, feat_res = forward_resnet_with_features(model_resnet, batch_chunk)
                 max_logit_res = torch.max(out_res, dim=1).values
                 prob_res = torch.softmax(out_res, dim=1)
 
-                out_eff = model_effnet(batch_chunk)
+                out_eff, feat_eff = forward_effnet_with_features(model_effnet, batch_chunk)
                 max_logit_eff = torch.max(out_eff, dim=1).values
                 prob_eff = torch.softmax(out_eff, dim=1)
+
+                if ood_enabled:
+                    sim_matrix_res = torch.matmul(feat_res, centroids_res.T)
+                    sim_matrix_eff = torch.matmul(feat_eff, centroids_eff.T)
 
                 ensemble_probs = (prob_res + prob_eff) / 2.0
                 confidences, predicted_indices = torch.max(ensemble_probs, dim=1)
@@ -283,6 +370,7 @@ def run_sliding_window_detection(
                 # Tolak kandidat jika aktivasi mentah sebelum Softmax lemah pada salah satu model
                 if max_logit_res[j].item() < min_logit or max_logit_eff[j].item() < min_logit:
                     continue
+                passed_logit_count += 1
                 # Pastikan kedua model sepakat pada kelas kematangan yang sama
                 if pred_res[j].item() != pred_eff[j].item():
                     continue
@@ -290,6 +378,16 @@ def run_sliding_window_detection(
                 if conf_val >= conf_threshold:
                     x, y, w, h = crops_metadata[i + j]
                     pred_idx = predicted_indices[j].item()
+
+                    if ood_enabled:
+                        sim_res_val = sim_matrix_res[j, pred_idx].item()
+                        sim_eff_val = sim_matrix_eff[j, pred_idx].item()
+                        sim_res_vals.append(sim_res_val)
+                        sim_eff_vals.append(sim_eff_val)
+                        if sim_res_val < min_similarity or sim_eff_val < min_similarity:
+                            continue
+                    passed_ood_count += 1
+
                     label_name = class_names[pred_idx]
 
                     raw_detections.append({
@@ -303,6 +401,18 @@ def run_sliding_window_detection(
                             for k in range(len(class_names))
                         }
                     })
+
+    sim_res_range = (
+        f"{min(sim_res_vals):.3f}..{max(sim_res_vals):.3f}" if sim_res_vals else "n/a"
+    )
+    sim_eff_range = (
+        f"{min(sim_eff_vals):.3f}..{max(sim_eff_vals):.3f}" if sim_eff_vals else "n/a"
+    )
+    print(
+        f"[OOD] windows={len(crops_tensors)} | lolos_logit={passed_logit_count} | "
+        f"lolos_ood={passed_ood_count} (min_sim={min_similarity:.2f}) | "
+        f"sim_res={sim_res_range} | sim_eff={sim_eff_range}"
+    )
 
     # 3. Post-Processing: Reduksi Redundansi dengan NMS
     final_detections = apply_nms(raw_detections, iou_threshold=iou_threshold)
@@ -366,7 +476,8 @@ async def detect_frame(
     iou_threshold: float = Query(0.25, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
     crop_size: int = Query(280, ge=80, le=1600, description="Ukuran kotak pemindaian (px)"),
     stride: int = Query(96, ge=25, le=800, description="Pergeseran langkah pemindaian (px)"),
-    min_logit: float = Query(2.5, ge=0.0, le=10.0, description="Ambang aktivasi mentah sebelum Softmax")
+    min_logit: float = Query(2.5, ge=0.0, le=10.0, description="Ambang aktivasi mentah sebelum Softmax"),
+    min_similarity: float = Query(0.65, ge=0.0, le=1.0, description="Ambang kemiripan vektor fitur OOD")
 ):
     """
     Endpoint utama deteksi objek buah kakao dan status kematangannya
@@ -385,7 +496,8 @@ async def detect_frame(
             stride=stride,
             conf_threshold=conf_threshold,
             iou_threshold=iou_threshold,
-            min_logit=min_logit
+            min_logit=min_logit,
+            min_similarity=min_similarity
         )
         result["filename"] = file.filename
         result["session_id"] = save_analysis_session(

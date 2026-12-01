@@ -1,5 +1,9 @@
 import React, { useState } from "react";
-import { DEFAULT_MIN_LOGIT, clamp } from "../../lib/calibration.js";
+import {
+  DEFAULT_MIN_LOGIT,
+  DEFAULT_MIN_SIMILARITY,
+  clamp,
+} from "../../lib/calibration.js";
 
 /**
  * Kontrol slider ukuran bingkai, info piksel kalibrasi, dan Pengaturan Lanjutan (accordion).
@@ -17,6 +21,8 @@ export function CalibrationControls({
   onConfChange,
   minLogit = DEFAULT_MIN_LOGIT,
   onMinLogitChange,
+  minSimilarity = DEFAULT_MIN_SIMILARITY,
+  onMinSimilarityChange,
 }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -115,6 +121,28 @@ export function CalibrationControls({
               />
               <small className="mut">
                 Naikkan jika daun/batang masih terdeteksi; turunkan jika pencahayaan kebun redup.
+              </small>
+            </div>
+
+            <div className="cal-adv-item">
+              <div className="cal-slider-head">
+                <label htmlFor="cal-similarity-slider">
+                  Filter Kemiripan Fitur Buah (<code>min_similarity</code>)
+                </label>
+                <b>{minSimilarity.toFixed(2)}</b>
+              </div>
+              <input
+                id="cal-similarity-slider"
+                type="range"
+                className="cal-range"
+                min={0.3}
+                max={0.95}
+                step={0.01}
+                value={minSimilarity}
+                onChange={(e) => onMinSimilarityChange?.(Number(e.target.value))}
+              />
+              <small className="mut">
+                Semakin tinggi semakin ketat menolak objek di luar fitur buah kakao (daun/ranting).
               </small>
             </div>
           </div>
