@@ -1,0 +1,34 @@
+==================================================================
+ [1/3] VERIFIKASI ALGORITMA MATEMATIKA IoU & NMS
+==================================================================
+[WARN] Database tidak tersedia; inference tetap dapat dijalankan: (2003, "Can't connect to MySQL server on '127.0.0.1' ([WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions)")
+[INFO] Menggunakan perangkat komputasi: cpu
+[SUCCESS] Checkpoint ResNet18 berhasil dimuat!
+[SUCCESS] Checkpoint EfficientNet-B0 berhasil dimuat!
+[SUCCESS] Centroid OOD (.npy) berhasil dimuat!
+ [PASS] IoU dua kotak identik = 1.00 (Valid)
+ [PASS] IoU dua kotak terpisah = 0.00 (Valid)
+ [PASS] NMS berhasil mereduksi 3 kandidat menjadi 2 kotak akurat!
+
+==================================================================
+ [2/3] VERIFIKASI BACKGROUND FILTERING
+==================================================================
+ [PASS] Filter latar belakang polos bekerja dengan baik!
+
+[PASS] Verifikasi Kontrak ROI
+ [PASS] Konversi normalized ROI -> pixel crop = [100, 90, 405, 400]
+ [PASS] ROI di luar bounds ditolak dengan ValueError
+ [PASS] Cocoa verifier tetap NOT_READY tanpa checkpoint nyata
+
+==================================================================
+ [3/3] VERIFIKASI ENDPOINT LOGIC & RETURN SCHEMA
+==================================================================
+ [PASS] Endpoint Root (GET /) aktif: Cocoa Ripeness CCTV AI Detection Backend
+ [BLOCKED] Endpoint kamera tanpa database: HTTPException
+ [BLOCKED] Endpoint analytics tanpa database: HTTPException
+ [PASS] Status readiness model memisahkan API, ensemble, dan database.
+
+[BLOCKED] Pengujian persistence MySQL dilewati: server 127.0.0.1:3306 tidak tersedia.
+==================================================================
+ [SUCCESS] TEST MODEL DAN PIPELINE TANPA DATABASE SELESAI]
+==================================================================

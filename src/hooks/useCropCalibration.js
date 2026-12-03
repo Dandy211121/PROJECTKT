@@ -51,15 +51,21 @@ export function useCropCalibration(
           );
           return {
             size: initialSize,
+            width: initialSize,
+            height: initialSize,
             x: Math.round((nextRect.renderedWidth - initialSize) / 2),
             y: Math.round((nextRect.renderedHeight - initialSize) / 2),
           };
         }
         const nextSize = clamp(prev.size, minGuidePx, maxGuidePx);
+        const nextWidth = clamp(prev.width ?? nextSize, minGuidePx, nextRect.renderedWidth);
+        const nextHeight = clamp(prev.height ?? nextSize, minGuidePx, nextRect.renderedHeight);
         return {
           size: nextSize,
-          x: clamp(prev.x, 0, Math.max(0, nextRect.renderedWidth - nextSize)),
-          y: clamp(prev.y, 0, Math.max(0, nextRect.renderedHeight - nextSize)),
+          width: nextWidth,
+          height: nextHeight,
+          x: clamp(prev.x, 0, Math.max(0, nextRect.renderedWidth - nextWidth)),
+          y: clamp(prev.y, 0, Math.max(0, nextRect.renderedHeight - nextHeight)),
         };
       });
     },

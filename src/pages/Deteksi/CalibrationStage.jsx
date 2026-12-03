@@ -1,42 +1,34 @@
 import React from "react";
 import { Icon, Badge, Card } from "../../components/ui/index.js";
-import {
-  CropCalibrationOverlay,
-  CalibrationControls,
-} from "../../components/calibration/index.js";
+import { CropCalibrationOverlay } from "../../components/calibration/index.js";
 
 export function CalibrationStage({
   img,
   previewImgRef,
   calibration,
-  iouThreshold,
-  onIouChange,
-  confThreshold,
-  onConfChange,
-  minLogit,
-  onMinLogitChange,
-  minSimilarity,
-  onMinSimilarityChange,
   backendOnline,
   onRunDetection,
   onOpenFilePicker,
   onReset,
+  onRunWithoutCalibration,
 }) {
   return (
-    <Card className="work">
-      <div className="hd" style={{ marginBottom: "12px" }}>
-        <div>
-          <h3>Kalibrasi Ukuran Buah Kakao</h3>
-          <p className="sub" style={{ margin: "2px 0 0" }}>
-            Paskan kotak kuning pada 1 buah kakao utuh agar pemindaian multi-skala akurat.
-          </p>
+    <div className="deteksi-layout">
+      <Card className="deteksi-panel calib-camera-card">
+        <div className="deteksi-panel-header">
+          <div className="deteksi-panel-title-wrap">
+            <span className="deteksi-mini-icon"><Icon n="scan" s={18} /></span>
+            <div>
+              <h2>Kalibrasi Area Buah Kakao</h2>
+              <p>Sesuaikan kotak dengan ukuran satu buah. Sistem memakai ukurannya untuk memindai seluruh foto.</p>
+            </div>
+          </div>
+          <span className="deteksi-status" data-ready={backendOnline}>
+            {backendOnline ? "Backend terhubung" : "Backend offline"}
+          </span>
         </div>
-        <Badge c={backendOnline ? "ok" : "off"}>
-          {backendOnline ? "AI Backend Online" : "Mode Offline"}
-        </Badge>
-      </div>
 
-      <div className="cam big ai-preview-container">
+      <div className="cam big ai-preview-container calib-camera-stage">
         <div className="ai-img-stage">
           <img
             ref={previewImgRef}
@@ -54,35 +46,44 @@ export function CalibrationStage({
         </div>
       </div>
 
-      <CalibrationControls
-        guideBoxPx={calibration.box.size}
-        minGuidePx={calibration.minGuidePx}
-        maxGuidePx={calibration.maxGuidePx}
-        onSliderChange={calibration.setGuideBoxSize}
-        calibratedCropSize={calibration.calibratedCropSize}
-        autoStride={calibration.autoStride}
-        iouThreshold={iouThreshold}
-        onIouChange={onIouChange}
-        confThreshold={confThreshold}
-        onConfChange={onConfChange}
-        minLogit={minLogit}
-        onMinLogitChange={onMinLogitChange}
-        minSimilarity={minSimilarity}
-        onMinSimilarityChange={onMinSimilarityChange}
-      />
-
-      <div className="acts c">
+      <div className="deteksi-actions">
         <button className="btn" onClick={onRunDetection}>
           <Icon n="scan" />
-          Deteksi Sekarang
+          Konfirmasi &amp; Analisis
         </button>
         <button className="btn ghost" onClick={onOpenFilePicker}>
           Ganti Foto
+        </button>
+        <button className="btn ghost" onClick={() => calibration.syncRect(true)}>
+          Reset Bingkai
         </button>
         <button className="btn ghost" onClick={onReset}>
           Batal
         </button>
       </div>
-    </Card>
+      </Card>
+
+      <aside className="deteksi-guide calib-guide-card">
+        <div className="deteksi-guide-header">
+          <span className="deteksi-mini-icon guide-icon"><Icon n="scan" s={18} /></span>
+          <div><h2>Panduan Kalibrasi</h2><p>Atur area analisis sebelum inference.</p></div>
+        </div>
+        <div className="deteksi-steps">
+          {[
+            ["1", "Geser Kotak", "Pindahkan bingkai ke posisi buah kakao."],
+            ["2", "Sesuaikan Lebar", "Gunakan handle samping untuk mengubah lebar."],
+            ["3", "Sesuaikan Tinggi", "Gunakan handle bawah untuk mengubah tinggi."],
+          ].map(([number, title, text]) => (
+            <div className="deteksi-step" key={number}>
+              <span className="step-number">{number}</span>
+              <div><h3>{title}</h3><p>{text}</p></div>
+            </div>
+          ))}
+        </div>
+        <div className="calibration-experimental">
+          <button type="button" className="btn ghost" onClick={onRunWithoutCalibration}>Pindai dengan Ukuran Bawaan</button>
+        </div>
+      </aside>
+    </div>
   );
 }

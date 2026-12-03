@@ -18,12 +18,10 @@ def run_tests():
         apply_nms,
         is_not_just_background,
         home,
-        get_cctv_cameras,
-        get_analytics_summary,
-        get_analytics_history,
+        get_model_status,
+        validate_and_extract_roi,
+        pipeline_ready,
     )
-    from database import get_latest_camera_telemetry, save_analysis_session
-    from seed import seed_database
 
     # Uji 1: Dua kotak identik (IoU harus 1.0)
     iou_identical = compute_iou([50, 50, 150, 150], [50, 50, 150, 150])
@@ -58,6 +56,34 @@ def run_tests():
     assert not is_valid_plain, "Area polos harus difilter (False)"
     print(" [PASS] Filter latar belakang polos bekerja dengan baik!")
 
+    print("\n[PASS] Verifikasi Kontrak ROI")
+    roi_image = Image.new("RGB", (505, 505), color=(120, 80, 40))
+    roi_result = validate_and_extract_roi(
+        roi_image,
+        roi_x=0.198,
+        roi_y=0.178,
+        roi_width=0.604,
+        roi_height=0.614,
+    )
+    assert roi_result["pixel"] == {"left": 100, "top": 90, "right": 405, "bottom": 400}
+    assert roi_result["effective_crop_size"] == [305, 310]
+    print(" [PASS] Konversi normalized ROI -> pixel crop = [100, 90, 405, 400]")
+
+    try:
+        validate_and_extract_roi(
+            roi_image,
+            roi_x=1.2,
+            roi_y=0.1,
+            roi_width=0.2,
+            roi_height=0.2,
+        )
+        raise AssertionError("ROI di luar bounds harus ditolak")
+    except ValueError:
+        print(" [PASS] ROI di luar bounds ditolak dengan ValueError")
+
+    assert pipeline_ready(), "Checkpoint dan centroid asli harus siap"
+    print(" [PASS] Pipeline deteksi siap dengan dua checkpoint dan centroid.")
+
     print("\n==================================================================")
     print(" [3/3] VERIFIKASI ENDPOINT LOGIC & RETURN SCHEMA")
     print("==================================================================")
@@ -67,87 +93,13 @@ def run_tests():
     assert "endpoints" in root_data
     print(f" [PASS] Endpoint Root (GET /) aktif: {root_data['service']}")
 
-    # Test CCTV Cameras
-    cams = get_cctv_cameras()
-    assert len(cams) >= 4
-    cam_names = [c["name"] for c in cams]
-    print(f" [PASS] Endpoint CCTV Cameras (GET /api/v1/cctv/cameras) aktif: {cam_names}")
+    model_status = get_model_status()
+    assert model_status["ready_for_inference"] is True
+    assert model_status["ensemble"]["resnet18"]["loaded"] is True
+    assert model_status["ensemble"]["efficientnet_b0"]["loaded"] is True
+    print(" [PASS] Status readiness model memisahkan API, ensemble, dan database.")
 
-    # Test Analytics Summary
-    summary = get_analytics_summary()
-    assert "harvest_readiness_score" in summary
-    assert "counts" in summary
-    assert summary["total_detected_pods"] >= 165
-    print(f" [PASS] Endpoint Analytics (GET /api/v1/analytics/summary) aktif:")
-    print(f"        -> Total Pods: {summary['total_detected_pods']}, Kematangan: {summary['percentages']['Mature']}%")
-
-    # Test Analytics History & Camera Telemetry from DB
-    history = get_analytics_history(limit=10)
-    assert len(history) >= 4
-    telemetry = get_latest_camera_telemetry("Cam A-01")
-    assert telemetry["camera_id"] == "Cam A-01"
-    assert len(telemetry["detections"]) >= 1
-    print(f" [PASS] Riwayat Analisis & Telemetri DB aktif: {len(history)} sesi tersimpan")
-
-    # Test Simpan Sesi Baru ke DB MySQL terisolasi (tanpa mengotori DB utama)
-    import time
-    import pymysql
-    from database import get_db_config
-
-    test_db_name = f"cocoa_monitor_test_{int(time.time())}"
-    old_db_name = os.environ.get("DB_NAME")
-    try:
-        os.environ["DB_NAME"] = test_db_name
-        seed_database(force=True)
-        before = get_analytics_summary()
-        save_analysis_session(
-            result={
-                "image_size": {"width": 640, "height": 360},
-                "raw_candidate_boxes": 2,
-                "total_detected_regions": 1,
-                "counts": {"Mature": 1, "Immature": 0, "Overmature": 0},
-                "detections": [
-                    {
-                        "box": {"x": 10, "y": 20, "width": 100, "height": 100},
-                        "box_normalized": {"left": "1.56%", "top": "5.56%", "width": "15.62%", "height": "27.78%"},
-                        "prediction": "Mature",
-                        "type": "ripe",
-                        "confidence": 96.5,
-                        "probabilities": {"Immature": 1.5, "Mature": 96.5, "Overmature": 2.0},
-                    }
-                ],
-            },
-            camera_id="Cam A-01",
-            source_type="upload",
-            filename="test_pod.jpg",
-        )
-        after = get_analytics_summary()
-        assert after["total_detected_pods"] == before["total_detected_pods"] + 1
-        assert after["counts"]["Mature"] == before["counts"]["Mature"] + 1
-        print(" [PASS] Penyimpanan sesi deteksi baru ke MySQL memengaruhi ringkasan analitik!")
-    finally:
-        cfg = get_db_config()
-        conn = pymysql.connect(
-            host=cfg["host"],
-            port=cfg["port"],
-            user=cfg["user"],
-            password=cfg["password"],
-            autocommit=True,
-        )
-        try:
-            with conn.cursor() as cur:
-                cur.execute(f"DROP DATABASE IF EXISTS `{test_db_name}`;")
-        finally:
-            conn.close()
-
-        if old_db_name is None:
-            os.environ.pop("DB_NAME", None)
-        else:
-            os.environ["DB_NAME"] = old_db_name
-
-    print("\n==================================================================")
-    print(" [SUCCESS] SELURUH LOGIKA SLIDING WINDOW, NMS & ENDPOINT VALID 100%!")
-    print("==================================================================")
+    print("Uji tulis MySQL terisolasi: artifacts/phase6/test_mysql_phase6c.py --isolated")
 
 if __name__ == "__main__":
     run_tests()

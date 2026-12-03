@@ -1,0 +1,46 @@
+[
+  {
+    "name": "40 perbandingan rute dan viewport, dimensi main dan footer",
+    "status": "PASS"
+  },
+  {
+    "name": "Navigasi desktop, Kelola, status aktif, refresh, dan seluruh rute mobile",
+    "status": "PASS"
+  },
+  {
+    "name": "Data tersimpan, periode, tooltip, distribusi, tren sesi dan riwayat",
+    "status": "PASS"
+  },
+  {
+    "name": "Koneksi database gagal, lalu Coba Lagi memuat hasil",
+    "status": "PASS"
+  },
+  {
+    "name": "Pratinjau potret pada Kaora-App sebagai pembanding kalibrasi",
+    "status": "PASS"
+  },
+  {
+    "name": "Unggah, validasi tipe dan isi gambar, serta ganti foto",
+    "status": "PASS"
+  },
+  {
+    "name": "Kalibrasi dan kontrak multipart ROI landscape",
+    "status": "PASS"
+  },
+  {
+    "name": "Kalibrasi dan kontrak multipart ROI portrait",
+    "status": "PASS"
+  },
+  {
+    "name": "Kalibrasi dan kontrak multipart ROI square",
+    "status": "PASS"
+  },
+  {
+    "name": "Pengiriman ganda, kegagalan API, hasil lama dan akses sliding window",
+    "status": "PASS"
+  },
+  {
+    "name": "Tanpa exception JavaScript pada halaman yang diuji",
+    "status": "PASS"
+  }
+]

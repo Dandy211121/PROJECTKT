@@ -5,6 +5,7 @@
 body {
   margin: 0;
   color: var(--tx);
+  color-scheme: light;
   font: 14px/1.5 "Plus Jakarta Sans", Inter, system-ui, sans-serif;
   background: var(--bg)
     radial-gradient(900px 420px at 85% -5%, rgba(167, 216, 75, 0.22), transparent 70%),

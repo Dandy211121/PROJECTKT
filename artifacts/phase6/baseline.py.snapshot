@@ -1,0 +1,1124 @@
+import os
+# Fix OpenMP runtime conflict on Windows
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
+import io
+import time
+import asyncio
+import hashlib
+from typing import Optional, List, Dict, Literal
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torchvision import models, transforms
+
+from fastapi import FastAPI, File, Form, UploadFile, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+try:
+    from backend.database import (
+        get_all_cameras,
+        get_analytics_summary_from_db,
+        get_detection_trend,
+        get_latest_camera_telemetry,
+        get_recent_analysis_sessions,
+        save_analysis_session,
+    )
+    from backend.seed import seed_database
+except ImportError:
+    from database import (
+        get_all_cameras,
+        get_analytics_summary_from_db,
+        get_detection_trend,
+        get_latest_camera_telemetry,
+        get_recent_analysis_sessions,
+        save_analysis_session,
+    )
+    from seed import seed_database
+
+try:
+    from backend.cocoa_verifier import CocoaVerifierRuntime
+except ImportError:
+    from cocoa_verifier import CocoaVerifierRuntime
+
+# ==============================================================================
+# 1. Inisialisasi Aplikasi & Konfigurasi CORS
+# ==============================================================================
+app = FastAPI(
+    title="Cocoa Ripeness CCTV AI Detection Backend",
+    description="Backend API untuk deteksi posisi dan kematangan buah kakao berbasis Sliding Window + NMS Ensemble",
+    version="2.0.0"
+)
+
+# Izinkan CORS agar frontend React (Vite / localhost) dapat mengakses seluruh endpoint
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Inisialisasi database bersifat non-blocking: AI readiness tidak boleh bergantung pada MySQL.
+database_status = {"status": "unverified", "error": None}
+try:
+    seed_database(force=False)
+    database_status = {"status": "ready", "error": None}
+except Exception as exc:
+    database_status = {"status": "unavailable", "error": f"{type(exc).__name__}: {exc}"}
+    print(f"[WARN] Database tidak tersedia; inference tetap dapat dijalankan: {exc}")
+
+# ==============================================================================
+# 2. Konfigurasi Device & Model
+# ==============================================================================
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+class_names = ['Immature', 'Mature', 'Overmature']
+
+# Mapping kelas ke format status dan warna frontend
+class_type_map = {
+    'Mature': 'ripe',
+    'Immature': 'unripe',
+    'Overmature': 'overripe'
+}
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_DIR = os.environ.get(
+    "KAORA_MODEL_DIR",
+    os.path.join(BASE_DIR, "models"),
+)
+RESNET_CHECKPOINT = os.environ.get(
+    "RESNET18_CHECKPOINT",
+    os.path.join(MODEL_DIR, "best_resnet18_cocoa.pth"),
+)
+EFFNET_CHECKPOINT = os.environ.get(
+    "EFFNET_B0_CHECKPOINT",
+    os.path.join(MODEL_DIR, "best_efficientnet_b0_cocoa.pth"),
+)
+
+INFERENCE_CONFIG = {
+    "common": {
+        "device": "auto",
+        "input_resolution": [505, 505],
+        "color_order": "RGB",
+        "normalization": {"mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]},
+        "class_names": ["Immature", "Mature", "Overmature"],
+        "ensemble": {"aggregation": "mean_softmax", "status": "PROVISIONAL"},
+    },
+    "roi": {
+        "coordinate_format": "normalized_top_left_xywh",
+        "minimum_width": 0.05,
+        "minimum_height": 0.05,
+        "padding_fraction": 0.0,
+        "preprocessing": "exact_crop_505x505",
+        "cocoa_verifier_required": True,
+        "uncertain_threshold": 0.75,
+    },
+    "sliding_window": {
+        "crop_size": 280,
+        "stride": 96,
+        "confidence_threshold": 0.75,
+        "iou_threshold": 0.25,
+        "min_logit": 2.5,
+        "minimum_similarity_resnet18": 0.65,
+        "minimum_similarity_effnet_b0": 0.25,
+        "status": "HEURISTIC_UNVALIDATED",
+    },
+}
+
+ensemble_status = {
+    "resnet18": {"provided": False, "accessible": False, "deserialized": False, "compatible": False, "loaded": False, "forward_pass": False, "error": None},
+    "efficientnet_b0": {"provided": False, "accessible": False, "deserialized": False, "compatible": False, "loaded": False, "forward_pass": False, "error": None},
+    "ensemble": {"technical_ready": False, "forward_pass": False, "error": None},
+    "class_mapping": {"status": "VERIFIED", "classes": class_names},
+    "preprocessing": {
+        "status": "PARTIALLY_VERIFIED",
+        "input_resolution": [505, 505],
+        "color_order": "RGB",
+        "normalization": {"mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]},
+        "reason": "Inference sekarang menggunakan 505x505 sesuai transform notebook; validasi lapangan terhadap resolusi penuh masih perlu pembuktian tambahan.",
+    },
+    "accuracy": {"status": "UNVERIFIED", "reason": "Validasi akurasi tidak dapat dinyatakan hanya dari metadata checkpoint."},
+}
+
+def checkpoint_sha256(path: str) -> Optional[str]:
+    try:
+        digest = hashlib.sha256()
+        with open(path, "rb") as file:
+            for chunk in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except Exception:
+        return None
+
+def download_models_if_not_exists():
+    """Automatic model downloads are disabled; production only loads configured local artifacts."""
+    return
+
+def _get_state_dict(checkpoint):
+    if isinstance(checkpoint, dict):
+        for key in ("model_state_dict", "state_dict"):
+            if key in checkpoint:
+                return checkpoint[key], key
+    return checkpoint, "raw"
+
+def _validate_checkpoint_status(name, path, status):
+    status.update({
+        "provided": os.path.isfile(path),
+        "accessible": os.path.isfile(path) and os.access(path, os.R_OK),
+        "path": path,
+        "sha256": checkpoint_sha256(path) if os.path.isfile(path) else None,
+    })
+    if not status["provided"]:
+        status["error"] = f"Checkpoint tidak ditemukan: {path}"
+
+def load_ensemble_models():
+    """Memuat model ResNet18 dan EfficientNet-B0"""
+    print(f"[INFO] Menggunakan perangkat komputasi: {device}")
+    resnet_path = RESNET_CHECKPOINT
+    effnet_path = EFFNET_CHECKPOINT
+    res_status = ensemble_status["resnet18"]
+    eff_status = ensemble_status["efficientnet_b0"]
+    _validate_checkpoint_status("resnet18", resnet_path, res_status)
+    _validate_checkpoint_status("efficientnet_b0", effnet_path, eff_status)
+
+    # --- Model 1: ResNet18 ---
+    model_resnet = None
+    if os.path.exists(resnet_path):
+        try:
+            ckpt_resnet = torch.load(resnet_path, map_location="cpu", weights_only=True)
+            res_status["deserialized"] = True
+            state_dict_res, res_status["state_dict_key"] = _get_state_dict(ckpt_resnet)
+            candidate_resnet = models.resnet18(weights=None)
+            candidate_resnet.fc = nn.Linear(candidate_resnet.fc.in_features, len(class_names))
+            candidate_resnet.load_state_dict(state_dict_res, strict=True)
+            res_status["compatible"] = True
+            candidate_resnet.to(device)
+            candidate_resnet.eval()
+            with torch.no_grad():
+                probe = candidate_resnet(torch.zeros((1, 3, 505, 505), device=device))
+                res_status["forward_pass"] = bool(probe.shape == (1, len(class_names)) and torch.isfinite(probe).all())
+            if not res_status["forward_pass"]:
+                raise RuntimeError("Forward pass ResNet18 menghasilkan output tidak valid.")
+            model_resnet = candidate_resnet
+            res_status["loaded"] = True
+            res_status["error"] = None
+            print("[SUCCESS] Checkpoint ResNet18 berhasil dimuat!")
+        except Exception as e:
+            res_status["error"] = f"{type(e).__name__}: {e}"
+            print(f"[FAIL] Gagal memuat bobot ResNet18: {e}")
+    else:
+        print(f"[FAIL] File ResNet18 tidak ditemukan: {resnet_path}")
+
+    # --- Model 2: EfficientNet-B0 ---
+    model_effnet = None
+    if os.path.exists(effnet_path):
+        try:
+            ckpt_effnet = torch.load(effnet_path, map_location="cpu", weights_only=True)
+            eff_status["deserialized"] = True
+            state_dict_eff, eff_status["state_dict_key"] = _get_state_dict(ckpt_effnet)
+            candidate_effnet = models.efficientnet_b0(weights=None)
+            candidate_effnet.classifier[1] = nn.Linear(candidate_effnet.classifier[1].in_features, len(class_names))
+            candidate_effnet.load_state_dict(state_dict_eff, strict=True)
+            eff_status["compatible"] = True
+            candidate_effnet.to(device)
+            candidate_effnet.eval()
+            with torch.no_grad():
+                probe = candidate_effnet(torch.zeros((1, 3, 505, 505), device=device))
+                eff_status["forward_pass"] = bool(probe.shape == (1, len(class_names)) and torch.isfinite(probe).all())
+            if not eff_status["forward_pass"]:
+                raise RuntimeError("Forward pass EfficientNet-B0 menghasilkan output tidak valid.")
+            model_effnet = candidate_effnet
+            eff_status["loaded"] = True
+            eff_status["error"] = None
+            print("[SUCCESS] Checkpoint EfficientNet-B0 berhasil dimuat!")
+        except Exception as e:
+            eff_status["error"] = f"{type(e).__name__}: {e}"
+            print(f"[FAIL] Gagal memuat bobot EfficientNet-B0: {e}")
+    else:
+        print(f"[FAIL] File EfficientNet-B0 tidak ditemukan: {effnet_path}")
+
+    ensemble_status["ensemble"]["technical_ready"] = (
+        res_status["loaded"] and eff_status["loaded"]
+    )
+    ensemble_status["ensemble"]["forward_pass"] = (
+        res_status["forward_pass"] and eff_status["forward_pass"]
+    )
+    ensemble_status["ensemble"]["error"] = (
+        None
+        if ensemble_status["ensemble"]["technical_ready"]
+        else "Ensemble tetap tidak siap karena salah satu atau kedua checkpoint maturity tidak berhasil dimuat."
+    )
+
+    return model_resnet, model_effnet
+
+model_resnet, model_effnet = load_ensemble_models()
+cocoa_verifier_runtime = CocoaVerifierRuntime()
+
+
+def _parse_centroid_array(path: str, expected_dim: int) -> torch.Tensor:
+    """Memuat file centroid .npy (dict per kelas atau array 2D) dan melakukan normalisasi L2."""
+    raw = np.load(path, allow_pickle=True)
+    if isinstance(raw, np.ndarray) and raw.ndim == 0 and isinstance(raw.item(), dict):
+        centroid_dict = raw.item()
+        missing = [name for name in class_names if name not in centroid_dict]
+        if missing:
+            raise ValueError(f"Kelas centroid tidak lengkap di {path}: {missing}")
+        arr = np.stack(
+            [np.asarray(centroid_dict[name], dtype=np.float32) for name in class_names],
+            axis=0,
+        )
+    else:
+        arr = np.asarray(raw, dtype=np.float32)
+
+    tensor = torch.from_numpy(arr).float().to(device)
+    expected_shape = (len(class_names), expected_dim)
+    if tuple(tensor.shape) != expected_shape:
+        raise ValueError(
+            f"Bentuk tensor centroid {path} tidak sesuai: {tuple(tensor.shape)} != {expected_shape}"
+        )
+    return F.normalize(tensor, p=2, dim=1)
+
+
+def load_ood_centroids():
+    """Memuat centroid vektor fitur ResNet18 dan EfficientNet-B0 untuk OOD filtering."""
+    res_path = os.path.join(BASE_DIR, "resnet18_centroids.npy")
+    eff_path = os.path.join(BASE_DIR, "efficientnet_b0_centroids.npy")
+
+    if not os.path.exists(res_path) or not os.path.exists(eff_path):
+        print(
+            "[WARN] File centroid OOD (.npy) tidak ditemukan "
+            f"(resnet={os.path.exists(res_path)}, effnet={os.path.exists(eff_path)}), "
+            "filter OOD dinonaktifkan."
+        )
+        return None, None
+
+    try:
+        c_res = _parse_centroid_array(res_path, expected_dim=512)
+        c_eff = _parse_centroid_array(eff_path, expected_dim=1280)
+        print("[SUCCESS] Centroid OOD (.npy) berhasil dimuat!")
+        return c_res, c_eff
+    except Exception as e:
+        print(f"[WARN] Gagal memuat centroid OOD (.npy): {e}")
+        return None, None
+
+
+centroids_res, centroids_eff = load_ood_centroids()
+
+
+def forward_resnet_with_features(model: nn.Module, x: torch.Tensor):
+    """Satu kali forward pass ResNet18 untuk mendapatkan logits dan fitur L2-normalized."""
+    x = model.conv1(x)
+    x = model.bn1(x)
+    x = model.relu(x)
+    x = model.maxpool(x)
+    x = model.layer1(x)
+    x = model.layer2(x)
+    x = model.layer3(x)
+    x = model.layer4(x)
+    x = model.avgpool(x)
+    feat = torch.flatten(x, 1)
+    logits = model.fc(feat)
+    return logits, F.normalize(feat, p=2, dim=1)
+
+
+def forward_effnet_with_features(model: nn.Module, x: torch.Tensor):
+    """Satu kali forward pass EfficientNet-B0 untuk mendapatkan logits dan fitur L2-normalized."""
+    x = model.features(x)
+    x = model.avgpool(x)
+    feat = torch.flatten(x, 1)
+    logits = model.classifier(feat)
+    return logits, F.normalize(feat, p=2, dim=1)
+
+
+transform = transforms.Compose([
+    transforms.Resize((505, 505)),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+])
+
+def validate_and_extract_roi(
+    image: Image.Image,
+    roi_x: float,
+    roi_y: float,
+    roi_width: float,
+    roi_height: float,
+) -> Dict:
+    """Convert a normalized top-left XYWH ROI to an exact PIL crop."""
+    values = [roi_x, roi_y, roi_width, roi_height]
+    if not all(isinstance(value, (int, float)) and np.isfinite(value) for value in values):
+        raise ValueError("ROI contains a non-finite coordinate.")
+    if roi_x < 0 or roi_y < 0 or roi_x + roi_width > 1 or roi_y + roi_height > 1:
+        raise ValueError("ROI must be within normalized image bounds [0, 1].")
+    if roi_width < INFERENCE_CONFIG["roi"]["minimum_width"]:
+        raise ValueError("ROI width is below the minimum supported size.")
+    if roi_height < INFERENCE_CONFIG["roi"]["minimum_height"]:
+        raise ValueError("ROI height is below the minimum supported size.")
+
+    image_width, image_height = image.size
+    left = int(round(roi_x * image_width))
+    top = int(round(roi_y * image_height))
+    right = int(round((roi_x + roi_width) * image_width))
+    bottom = int(round((roi_y + roi_height) * image_height))
+    left = max(0, min(image_width - 1, left))
+    top = max(0, min(image_height - 1, top))
+    right = max(left + 1, min(image_width, right))
+    bottom = max(top + 1, min(image_height, bottom))
+
+    crop = image.crop((left, top, right, bottom))
+    if crop.width < 1 or crop.height < 1:
+        raise ValueError("ROI produces an empty crop.")
+    return {
+        "crop": crop,
+        "normalized": {
+            "x": roi_x,
+            "y": roi_y,
+            "width": roi_width,
+            "height": roi_height,
+        },
+        "pixel": {"left": left, "top": top, "right": right, "bottom": bottom},
+        "effective_crop_size": [crop.width, crop.height],
+    }
+
+def run_calibrated_roi_inference(
+    image: Image.Image,
+    roi_x: float,
+    roi_y: float,
+    roi_width: float,
+    roi_height: float,
+) -> Dict:
+    """Run conditional maturity inference for one user-selected ROI."""
+    if not ensemble_status["ensemble"]["technical_ready"]:
+        raise RuntimeError(ensemble_status["ensemble"]["error"])
+
+    oriented = ImageOps.exif_transpose(image).convert("RGB")
+    roi = validate_and_extract_roi(oriented, roi_x, roi_y, roi_width, roi_height)
+    tensor = transform(roi["crop"]).unsqueeze(0).to(device)
+
+    with torch.no_grad():
+        logits_res = model_resnet(tensor)
+        probs_res = torch.softmax(logits_res, dim=1)[0]
+        logits_eff = model_effnet(tensor)
+        probs_eff = torch.softmax(logits_eff, dim=1)[0]
+        ensemble_probs = (probs_res + probs_eff) / 2.0
+
+    res_index = int(torch.argmax(probs_res).item())
+    eff_index = int(torch.argmax(probs_eff).item())
+    ensemble_index = int(torch.argmax(ensemble_probs).item())
+    ensemble_confidence = float(ensemble_probs[ensemble_index].item())
+    model_agreement = res_index == eff_index
+    uncertain = (not model_agreement) or ensemble_confidence < INFERENCE_CONFIG["roi"]["uncertain_threshold"]
+    verifier_result = cocoa_verifier_runtime.predict(roi["crop"])
+    if verifier_result["status"] == "READY":
+        verifier_verification = verifier_result["verification"]
+    else:
+        verifier_verification = "NOT_READY"
+
+    return {
+        "analysis_mode": "calibrated_roi",
+        "model_readiness": "READY",
+        "cocoa_verifier_status": verifier_verification,
+        "cocoa_verification": {
+            "performed": verifier_result["status"] == "READY",
+            "verified": bool(verifier_result["verified"]),
+            "confidence": verifier_result["cocoa_probability"],
+        },
+        "selected_roi": roi["normalized"],
+        "effective_crop": {
+            "pixel": roi["pixel"],
+            "size": roi["effective_crop_size"],
+            "padding_fraction": INFERENCE_CONFIG["roi"]["padding_fraction"],
+            "preprocessing": INFERENCE_CONFIG["roi"]["preprocessing"],
+            "input_tensor_shape": [1, 3, 505, 505],
+        },
+        "individual_models": {
+            "resnet18": {
+                "prediction": class_names[res_index],
+                "probabilities": {
+                    name: round(float(probs_res[index].item()), 6)
+                    for index, name in enumerate(class_names)
+                },
+            },
+            "efficientnet_b0": {
+                "prediction": class_names[eff_index],
+                "probabilities": {
+                    name: round(float(probs_eff[index].item()), 6)
+                    for index, name in enumerate(class_names)
+                },
+            },
+        },
+        "ensemble": {
+            "prediction": class_names[ensemble_index],
+            "confidence": round(ensemble_confidence, 6),
+            "probabilities": {
+                name: round(float(ensemble_probs[index].item()), 6)
+                for index, name in enumerate(class_names)
+            },
+            "model_agreement": model_agreement,
+            "uncertain": uncertain,
+        },
+        "result_validity": "CONDITIONAL_MATURITY_INFERENCE",
+        "save_eligible": False,
+        "note": "Maturity output is conditional on the selected object being cocoa. Cocoa verifier is unavailable.",
+    }
+
+# ==============================================================================
+# 3. Utilitas Post-Processing: Non-Maximum Suppression (NMS)
+# ==============================================================================
+def compute_iou(box1: List[int], box2: List[int]) -> float:
+    """
+    Menghitung Intersection over Union (IoU) antara dua kotak.
+    Format box: [x1, y1, x2, y2]
+    """
+    x1 = max(box1[0], box2[0])
+    y1 = max(box1[1], box2[1])
+    x2 = min(box1[2], box2[2])
+    y2 = min(box1[3], box2[3])
+
+    inter_width = max(0, x2 - x1)
+    inter_height = max(0, y2 - y1)
+    inter_area = inter_width * inter_height
+
+    area1 = (box1[2] - box1[0]) * (box1[3] - box1[1])
+    area2 = (box2[2] - box2[0]) * (box2[3] - box2[1])
+    union_area = area1 + area2 - inter_area
+
+    if union_area <= 0:
+        return 0.0
+    return inter_area / union_area
+
+def apply_nms(detections: List[Dict], iou_threshold: float = 0.35) -> List[Dict]:
+    """
+    Menyaring kotak-kotak bertumpuk dan hanya mempertahankan kotak
+    dengan nilai confidence tertinggi untuk setiap buah kakao.
+    """
+    if not detections:
+        return []
+
+    # Urutkan kandidat berdasarkan confidence tertinggi ke terendah
+    sorted_dets = sorted(detections, key=lambda d: d["confidence"], reverse=True)
+    selected = []
+
+    while sorted_dets:
+        best = sorted_dets.pop(0)
+        selected.append(best)
+
+        remaining = []
+        for det in sorted_dets:
+            iou = compute_iou(best["box_xyxy"], det["box_xyxy"])
+            if iou < iou_threshold:
+                remaining.append(det)
+        sorted_dets = remaining
+
+    return selected
+
+def is_not_just_background(crop_img: Image.Image) -> bool:
+    """Filter untuk melewati area kosong/latar belakang polos demi efisiensi"""
+    # Gunakan grayscale agar deviasi standar mengukur variasi tekstur spasial antar piksel,
+    # bukan perbedaan warna antar channel R, G, B pada piksel yang sama
+    gray = np.array(crop_img.convert("L"))
+    if gray.std() < 16.0:
+        return False
+    return True
+
+# ==============================================================================
+# 4. Engine Deteksi: Batched Sliding Window + NMS
+# ==============================================================================
+def run_sliding_window_detection(
+    image: Image.Image,
+    crop_size: int = 280,
+    stride: int = 96,
+    conf_threshold: float = 0.75,
+    iou_threshold: float = 0.25,
+    min_logit: float = 2.5,
+    min_similarity: float = 0.65,
+    min_sim_eff: Optional[float] = None,
+    batch_size: int = 16,
+    include_diagnostics: bool = False,
+) -> Dict:
+    """
+    Menjalankan multi-scale sliding window dengan edge snapping dan optimasi
+    batching tensor, filter kesepakatan ensemble, serta NMS post-processing.
+    """
+    if not ensemble_status["ensemble"]["technical_ready"]:
+        raise RuntimeError(ensemble_status["ensemble"]["error"])
+
+    img_width, img_height = image.size
+    min_dim = min(img_width, img_height)
+
+    # Multi-scale scanning berdasarkan ukuran crop dasar (tanpa skala 0.75x)
+    candidate_scales = [crop_size, int(crop_size * 1.35)]
+    valid_scales = [s for s in candidate_scales if s <= min_dim]
+    if not valid_scales:
+        valid_scales = [min(crop_size, img_width, img_height)]
+
+    crops_tensors = []
+    crops_metadata = []
+    diagnostic_windows = []
+    funnel = {
+        "generated_windows": 0,
+        "background_rejected": 0,
+        "valid_crops": 0,
+        "model_inference": 0,
+        "logit_passed": 0,
+        "agreement_passed": 0,
+        "confidence_passed": 0,
+        "similarity_passed": 0,
+        "pre_nms_candidates": 0,
+        "post_nms_candidates": 0,
+        "final_detections": 0,
+    }
+
+    # 1. Kumpulkan seluruh jendela pemindaian multi-scale dengan edge snapping
+    for raw_scale in valid_scales:
+        scale_crop = min(min_dim, max(80, raw_scale)) if min_dim < 80 else max(80, raw_scale)
+        scale_stride = max(25, min(stride, scale_crop // 2))
+
+        y_positions = list(range(0, img_height - scale_crop + 1, scale_stride))
+        x_positions = list(range(0, img_width - scale_crop + 1, scale_stride))
+
+        # Edge snapping agar tepi bawah dan kanan gambar tetap terpindai
+        if y_positions and y_positions[-1] != img_height - scale_crop:
+            y_positions.append(img_height - scale_crop)
+        if x_positions and x_positions[-1] != img_width - scale_crop:
+            x_positions.append(img_width - scale_crop)
+
+        for y in y_positions:
+            for x in x_positions:
+                box = (x, y, x + scale_crop, y + scale_crop)
+                crop_img = image.crop(box)
+                window_id = funnel["generated_windows"] + 1
+                funnel["generated_windows"] += 1
+                diagnostic_record = {
+                    "window_id": window_id,
+                    "coordinates": [x, y, x + scale_crop, y + scale_crop],
+                    "crop_size": scale_crop,
+                    "background": "NOT_EVALUATED",
+                    "predicted_class": "NOT_EVALUATED",
+                    "confidence": None,
+                    "max_logit_res": None,
+                    "max_logit_eff": None,
+                    "similarity_res": None,
+                    "similarity_eff": None,
+                    "rejection_stage": "NOT_EVALUATED",
+                    "reason": "NOT_EVALUATED",
+                }
+
+                if not is_not_just_background(crop_img):
+                    funnel["background_rejected"] += 1
+                    diagnostic_record["background"] = "REJECTED"
+                    diagnostic_record["rejection_stage"] = "BACKGROUND"
+                    diagnostic_record["reason"] = "Grayscale standard deviation < 16"
+                    diagnostic_windows.append(diagnostic_record)
+                    continue
+
+                diagnostic_record["background"] = "PASSED"
+                tensor = transform(crop_img)
+                crops_tensors.append(tensor)
+                crops_metadata.append((x, y, scale_crop, scale_crop, window_id))
+                funnel["valid_crops"] += 1
+                diagnostic_windows.append(diagnostic_record)
+
+    raw_detections = []
+    min_sim_res = min_similarity
+    active_min_sim_eff = (
+        min_sim_eff if min_sim_eff is not None else max(0.0, min_similarity - 0.40)
+    )
+    ood_enabled = (
+        centroids_res is not None
+        and centroids_eff is not None
+        and (min_sim_res > 0 or min_sim_eff is not None)
+    )
+    passed_logit_count = 0
+    passed_ood_count = 0
+    sim_res_vals = []
+    sim_eff_vals = []
+
+    # 2. Eksekusi Inferensi dengan Batching (jauh lebih cepat daripada 1 per 1)
+    if crops_tensors:
+        for i in range(0, len(crops_tensors), batch_size):
+            batch_chunk = torch.stack(crops_tensors[i:i + batch_size]).to(device)
+            funnel["model_inference"] += len(crops_tensors[i:i + batch_size])
+            with torch.no_grad():
+                out_res, feat_res = forward_resnet_with_features(model_resnet, batch_chunk)
+                max_logit_res = torch.max(out_res, dim=1).values
+                prob_res = torch.softmax(out_res, dim=1)
+
+                out_eff, feat_eff = forward_effnet_with_features(model_effnet, batch_chunk)
+                max_logit_eff = torch.max(out_eff, dim=1).values
+                prob_eff = torch.softmax(out_eff, dim=1)
+
+                if ood_enabled:
+                    sim_matrix_res = torch.matmul(feat_res, centroids_res.T)
+                    sim_matrix_eff = torch.matmul(feat_eff, centroids_eff.T)
+
+                ensemble_probs = (prob_res + prob_eff) / 2.0
+                confidences, predicted_indices = torch.max(ensemble_probs, dim=1)
+                pred_res = torch.argmax(prob_res, dim=1)
+                pred_eff = torch.argmax(prob_eff, dim=1)
+
+            for j in range(len(confidences)):
+                x, y, w, h, window_id = crops_metadata[i + j]
+                diagnostic_record = next(
+                    (item for item in diagnostic_windows if item["window_id"] == window_id),
+                    None,
+                )
+                max_logit_res_val = max_logit_res[j].item()
+                max_logit_eff_val = max_logit_eff[j].item()
+                conf_val = confidences[j].item()
+                pred_res_idx = pred_res[j].item()
+                pred_eff_idx = pred_eff[j].item()
+                pred_idx = predicted_indices[j].item()
+                sim_res_val = None
+                sim_eff_val = None
+                if ood_enabled:
+                    sim_res_val = sim_matrix_res[j].max().item()
+                    sim_eff_val = sim_matrix_eff[j].max().item()
+
+                if diagnostic_record is not None:
+                    diagnostic_record["predicted_class"] = class_names[pred_idx]
+                    diagnostic_record["confidence"] = round(conf_val * 100, 4)
+                    diagnostic_record["max_logit_res"] = round(max_logit_res_val, 6)
+                    diagnostic_record["max_logit_eff"] = round(max_logit_eff_val, 6)
+                    diagnostic_record["similarity_res"] = (
+                        round(sim_res_val, 6) if sim_res_val is not None else None
+                    )
+                    diagnostic_record["similarity_eff"] = (
+                        round(sim_eff_val, 6) if sim_eff_val is not None else None
+                    )
+
+                # Tolak kandidat jika aktivasi mentah sebelum Softmax lemah pada salah satu model
+                if max_logit_res_val < min_logit or max_logit_eff_val < min_logit:
+                    if diagnostic_record is not None:
+                        diagnostic_record["rejection_stage"] = "MIN_LOGIT"
+                        diagnostic_record["reason"] = (
+                            f"max_logit_res={max_logit_res_val:.6f}, "
+                            f"max_logit_eff={max_logit_eff_val:.6f}, "
+                            f"threshold={min_logit:.6f}"
+                        )
+                    continue
+                passed_logit_count += 1
+                funnel["logit_passed"] += 1
+                # Pastikan kedua model sepakat pada kelas kematangan yang sama
+                if pred_res_idx != pred_eff_idx:
+                    if diagnostic_record is not None:
+                        diagnostic_record["rejection_stage"] = "CLASS_AGREEMENT"
+                        diagnostic_record["reason"] = (
+                            f"ResNet18={class_names[pred_res_idx]}, "
+                            f"EfficientNet-B0={class_names[pred_eff_idx]}"
+                        )
+                    continue
+                funnel["agreement_passed"] += 1
+                if conf_val >= conf_threshold:
+                    funnel["confidence_passed"] += 1
+
+                    if ood_enabled:
+                        sim_res_vals.append(sim_res_val)
+                        sim_eff_vals.append(sim_eff_val)
+                        if sim_res_val < min_sim_res or sim_eff_val < active_min_sim_eff:
+                            if diagnostic_record is not None:
+                                diagnostic_record["rejection_stage"] = "SIMILARITY"
+                                diagnostic_record["reason"] = (
+                                    f"similarity_res={sim_res_val:.6f}, "
+                                    f"threshold_res={min_sim_res:.6f}; "
+                                    f"similarity_eff={sim_eff_val:.6f}, "
+                                    f"threshold_eff={active_min_sim_eff:.6f}"
+                                )
+                            continue
+                    passed_ood_count += 1
+                    funnel["similarity_passed"] += 1
+
+                    label_name = class_names[pred_idx]
+
+                    raw_detections.append({
+                        "box": {"x": x, "y": y, "width": w, "height": h},
+                        "box_xyxy": [x, y, x + w, y + h],
+                        "prediction": label_name,
+                        "type": class_type_map.get(label_name, "unripe"),
+                        "confidence": round(conf_val * 100, 2),
+                        "probabilities": {
+                            class_names[k]: round(ensemble_probs[j][k].item() * 100, 2)
+                            for k in range(len(class_names))
+                        }
+                    })
+                    if diagnostic_record is not None:
+                        diagnostic_record["rejection_stage"] = "PRE_NMS"
+                        diagnostic_record["reason"] = "Passed all configured filters"
+                else:
+                    if diagnostic_record is not None:
+                        diagnostic_record["rejection_stage"] = "CONFIDENCE"
+                        diagnostic_record["reason"] = (
+                            f"confidence={conf_val:.6f}, threshold={conf_threshold:.6f}"
+                        )
+
+    sim_res_range = (
+        f"{min(sim_res_vals):.3f}..{max(sim_res_vals):.3f}" if sim_res_vals else "n/a"
+    )
+    sim_eff_range = (
+        f"{min(sim_eff_vals):.3f}..{max(sim_eff_vals):.3f}" if sim_eff_vals else "n/a"
+    )
+    print(
+        f"[OOD] windows={len(crops_tensors)} | lolos_logit={passed_logit_count} | "
+        f"lolos_ood={passed_ood_count} (min_sim_res={min_sim_res:.2f}, "
+        f"min_sim_eff={active_min_sim_eff:.2f}) | "
+        f"sim_res={sim_res_range} | sim_eff={sim_eff_range}"
+    )
+
+    # 3. Post-Processing: Reduksi Redundansi dengan NMS
+    final_detections = apply_nms(raw_detections, iou_threshold=iou_threshold)
+    funnel["pre_nms_candidates"] = len(raw_detections)
+    funnel["post_nms_candidates"] = len(final_detections)
+    funnel["final_detections"] = len(final_detections)
+
+    # 4. Format hasil akhir dengan koordinat persentase responsif untuk Frontend
+    counts = {"Mature": 0, "Immature": 0, "Overmature": 0}
+    for idx, det in enumerate(final_detections):
+        det["id"] = idx + 1
+        det["box_normalized"] = {
+            "left": f"{(det['box']['x'] / img_width) * 100:.2f}%",
+            "top": f"{(det['box']['y'] / img_height) * 100:.2f}%",
+            "width": f"{(det['box']['width'] / img_width) * 100:.2f}%",
+            "height": f"{(det['box']['height'] / img_height) * 100:.2f}%"
+        }
+        counts[det["prediction"]] = counts.get(det["prediction"], 0) + 1
+        # Hapus kunci pembantu internal
+        det.pop("box_xyxy", None)
+
+    response = {
+        "image_size": {"width": img_width, "height": img_height},
+        "raw_candidate_boxes": len(raw_detections),
+        "total_detected_regions": len(final_detections),
+        "counts": counts,
+        "detections": final_detections
+    }
+    if include_diagnostics:
+        response["diagnostics"] = {
+            "effective_config": {
+                "conf_threshold": conf_threshold,
+                "iou_threshold": iou_threshold,
+                "crop_size": crop_size,
+                "stride": stride,
+                "min_logit": min_logit,
+                "min_similarity": min_similarity,
+                "min_sim_eff": active_min_sim_eff,
+                "batch_size": batch_size,
+            },
+            "funnel": funnel,
+            "windows": diagnostic_windows,
+        }
+    return response
+
+# ==============================================================================
+# 5. REST & WebSocket Endpoints
+# ==============================================================================
+
+@app.get("/")
+def home():
+    return {
+        "status": "online",
+        "service": "Cocoa Ripeness CCTV AI Detection Backend",
+        "version": "2.0.0",
+        "model_ready": ensemble_status["ensemble"]["technical_ready"],
+        "features": [
+            "Ensemble ResNet18 + EfficientNet-B0",
+            "Sliding Window Cropping with Batching",
+            "Non-Maximum Suppression (NMS) Filtering",
+            "Live MJPEG Stream & WebSocket Telemetry"
+        ],
+        "endpoints": {
+            "detect_frame": "/api/v1/detect/frame",
+            "legacy_detect": "/predict-sliding-window-ensemble",
+            "cctv_cameras": "/api/v1/cctv/cameras",
+            "cctv_stream": "/api/v1/cctv/stream/{camera_id}",
+            "cctv_websocket": "/api/v1/cctv/ws/{camera_id}",
+            "analytics_summary": "/api/v1/analytics/summary",
+            "analytics_trend": "/api/v1/analytics/trend",
+            "analytics_history": "/api/v1/analytics/history",
+            "snapshot": "/api/v1/cctv/snapshot"
+        }
+    }
+
+@app.get("/api/v1/models/status")
+def get_model_status():
+    return {
+        "api": "ready",
+        "device": str(device),
+        "database": database_status,
+        "ensemble": ensemble_status,
+        "ready_for_inference": ensemble_status["ensemble"]["technical_ready"],
+        "cocoa_verifier": cocoa_verifier_runtime.status == "READY",
+        "cocoa_verifier_status": cocoa_verifier_runtime.status,
+        "localization": False,
+        "semantic_inference_contract": ensemble_status["preprocessing"]["status"] == "VERIFIED" and ensemble_status["class_mapping"]["status"] == "VERIFIED",
+        "inference_config": INFERENCE_CONFIG,
+        "cocoa_verifier_status": cocoa_verifier_runtime.status,
+        "cocoa_verifier_error": cocoa_verifier_runtime.error,
+    }
+
+@app.get("/api/v1/cocoa-verifier/status")
+def get_cocoa_verifier_status():
+    return {
+        "status": cocoa_verifier_runtime.status,
+        "verification": "NOT_READY" if cocoa_verifier_runtime.status != "READY" else "NOT_PERFORMED",
+        "architecture": "mobilenet_v3_small",
+        "metadata": cocoa_verifier_runtime.metadata,
+        "error": cocoa_verifier_runtime.error,
+    }
+
+@app.post("/api/v1/results/save")
+async def save_verified_result(payload: Dict = None):
+    """Only a server-authoritative verified result may be persisted."""
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "code": "VERIFIED_SAVE_UNAVAILABLE",
+            "message": "Penyimpanan produksi ditolak: verifier cocoa dan keputusan hasil terverifikasi belum tersedia.",
+        },
+    )
+
+@app.post("/api/v1/detect/roi")
+async def detect_calibrated_roi(
+    file: UploadFile = File(...),
+    roi_x: float = Form(...),
+    roi_y: float = Form(...),
+    roi_width: float = Form(...),
+    roi_height: float = Form(...),
+):
+    """Run conditional maturity inference for an explicit normalized selected ROI."""
+    if not ensemble_status["ensemble"]["technical_ready"]:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "MODEL_NOT_READY", "message": "Ensemble maturity belum siap."},
+        )
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail={"code": "INVALID_IMAGE", "message": "File harus berupa gambar."})
+    try:
+        contents = await file.read()
+        image = Image.open(io.BytesIO(contents))
+        return run_calibrated_roi_inference(image, roi_x, roi_y, roi_width, roi_height)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_ROI", "message": str(exc)},
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "INFERENCE_ERROR", "message": f"ROI inference gagal ({type(exc).__name__})."},
+        )
+
+@app.post("/api/v1/detect/frame")
+@app.post("/predict-sliding-window-ensemble")
+async def detect_frame(
+    file: UploadFile = File(...),
+    camera_id: Optional[str] = Query(None, description="ID kamera sumber (opsional)"),
+    conf_threshold: float = Query(0.75, ge=0.40, le=0.99, description="Ambang batas kepercayaan"),
+    iou_threshold: float = Query(0.25, ge=0.10, le=0.80, description="Ambang batas IoU NMS"),
+    crop_size: int = Query(280, ge=80, le=1600, description="Ukuran kotak pemindaian (px)"),
+    stride: int = Query(96, ge=25, le=800, description="Pergeseran langkah pemindaian (px)"),
+    min_logit: float = Query(2.5, ge=0.0, le=10.0, description="Ambang aktivasi mentah sebelum Softmax"),
+    min_similarity: float = Query(0.65, ge=0.0, le=1.0, description="Ambang kemiripan vektor fitur OOD"),
+    min_sim_eff: Optional[float] = Query(None, ge=-1.0, le=1.0, description="Ambang kemiripan vektor fitur OOD khusus EfficientNet-B0 (opsional)"),
+    include_diagnostics: bool = Query(False, description="Sertakan diagnostik developer-only dalam respons")
+):
+    """
+    Endpoint utama deteksi objek buah kakao dan status kematangannya
+    menggunakan Sliding Window yang telah disempurnakan dengan NMS.
+    """
+    if not ensemble_status["ensemble"]["technical_ready"]:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "MODEL_NOT_READY",
+                "message": "Ensemble maturity belum siap.",
+                "ensemble": ensemble_status,
+            },
+        )
+
+    if not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="File yang diunggah harus berupa gambar.")
+
+    try:
+        contents = await file.read()
+        image = Image.open(io.BytesIO(contents)).convert("RGB")
+
+        result = run_sliding_window_detection(
+            image=image,
+            crop_size=crop_size,
+            stride=stride,
+            conf_threshold=conf_threshold,
+            iou_threshold=iou_threshold,
+            min_logit=min_logit,
+            min_similarity=min_similarity,
+            min_sim_eff=min_sim_eff,
+            include_diagnostics=(
+                include_diagnostics
+                and os.environ.get("KAORA_DEVELOPER_DIAGNOSTICS", "0") == "1"
+            ),
+        )
+        result["filename"] = file.filename
+        result["session_id"] = None
+        result["save_eligible"] = False
+        result["persistence_warning"] = (
+            "Penyimpanan ditolak: sliding-window hasil belum melalui verifier cocoa."
+        )
+        return result
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Terjadi kesalahan pemrosesan AI: {str(e)}")
+
+@app.get("/api/v1/cctv/cameras")
+def get_cctv_cameras():
+    """Mengembalikan daftar kamera CCTV yang terdaftar pada database sistem kebun"""
+    if database_status["status"] != "ready":
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "DATABASE_UNAVAILABLE", "message": "Database MySQL tidak tersedia."},
+        )
+    return get_all_cameras()
+
+@app.get("/api/v1/analytics/summary")
+def get_analytics_summary():
+    """Menyediakan data ringkasan analitik buah kakao dari database untuk Dashboard & Analytics"""
+    if database_status["status"] != "ready":
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "DATABASE_UNAVAILABLE", "message": "Database MySQL tidak tersedia."},
+        )
+    return get_analytics_summary_from_db()
+
+@app.get("/api/v1/analytics/trend")
+def get_analytics_trend(period: Literal["24h", "7d", "30d", "6m"] = "7d"):
+    if database_status["status"] != "ready":
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "DATABASE_UNAVAILABLE", "message": "Database MySQL tidak tersedia."},
+        )
+    return get_detection_trend(period)
+
+@app.get("/api/v1/analytics/history")
+def get_analytics_history(limit: int = Query(20, ge=1, le=100, description="Jumlah riwayat analisis")):
+    """Mengembalikan riwayat sesi analisis AI yang tersimpan di database"""
+    if database_status["status"] != "ready":
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "DATABASE_UNAVAILABLE", "message": "Database MySQL tidak tersedia."},
+        )
+    return get_recent_analysis_sessions(limit=limit)
+
+# ==============================================================================
+# 6. Generator Stream CCTV (MJPEG) dengan Overlay Kotak
+# ==============================================================================
+def generate_annotated_stream(camera_id: str):
+    """
+    Generator streaming MJPEG yang menggambar bounding box langsung di atas frame.
+    Dapat digunakan langsung dengan tag <img src="/api/v1/cctv/stream/{id}" /> di browser.
+    """
+    # Warna kotak berdasarkan status
+    color_palette = {
+        "Mature": (250, 204, 21),    # Amber/Yellow
+        "Immature": (52, 211, 153),   # Emerald/Green
+        "Overmature": (239, 68, 68)   # Red
+    }
+
+    while True:
+        # Buat frame kanvas simulasi pemandangan CCTV (atau frame riil dari kamera)
+        img = Image.new("RGB", (640, 360), color=(30, 41, 59))
+        draw = ImageDraw.Draw(img)
+
+        # Header CCTV Info
+        curr_time = time.strftime("%Y-%m-%d %H:%M:%S")
+        draw.text((15, 12), f"LIVE: {camera_id} | {curr_time}", fill=(241, 245, 249))
+
+        # Ambil koordinat deteksi terbaru untuk kamera ini dari database
+        telemetry = get_latest_camera_telemetry(camera_id)
+        for det in telemetry.get("detections", []):
+            box = det["box"]
+            b = [
+                box["x"],
+                box["y"],
+                box["x"] + box["width"],
+                box["y"] + box["height"],
+            ]
+            lbl = det["prediction"]
+            conf = det["confidence"]
+            col = color_palette.get(lbl, (255, 255, 255))
+
+            # Gambar Bounding Box
+            draw.rectangle(b, outline=col, width=3)
+            # Gambar Label Banner
+            draw.rectangle([b[0], b[1] - 22, b[0] + 130, b[1]], fill=col)
+            draw.text((b[0] + 4, b[1] - 18), f"{lbl} {conf}%", fill=(0, 0, 0))
+
+        buffer = io.BytesIO()
+        img.save(buffer, format="JPEG", quality=80)
+        frame_bytes = buffer.getvalue()
+
+        # Format multipart/x-mixed-replace standar untuk streaming video HTTP
+        yield (b'--frame\r\n'
+               b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
+
+        time.sleep(0.5)
+
+@app.get("/api/v1/cctv/stream/{camera_id}")
+def stream_cctv(camera_id: str):
+    """Mengalirkan live stream video CCTV dengan overlay deteksi AI (MJPEG format)"""
+    return StreamingResponse(
+        generate_annotated_stream(camera_id),
+        media_type="multipart/x-mixed-replace; boundary=frame"
+    )
+
+# ==============================================================================
+# 7. WebSocket Telemetri Real-Time
+# ==============================================================================
+@app.websocket("/api/v1/cctv/ws/{camera_id}")
+async def websocket_cctv(websocket: WebSocket, camera_id: str):
+    """
+    WebSocket untuk streaming data koordinat bounding box dan persentase kematangan
+    ke frontend secara real-time tanpa perlu polling HTTP.
+    """
+    await websocket.accept()
+    print(f"[WS] Client terhubung ke kamera: {camera_id}")
+    try:
+        while True:
+            # Kirim telemetri periodik dari database (setiap 2 detik)
+            telemetry_data = get_latest_camera_telemetry(camera_id)
+            await websocket.send_json(telemetry_data)
+            await asyncio.sleep(2.0)
+    except WebSocketDisconnect:
+        print(f"[WS] Client terputus dari kamera: {camera_id}")
+    except Exception as e:
+        print(f"[WS] Error: {e}")
+
+@app.post("/api/v1/cctv/snapshot")
+async def save_snapshot(
+    file: UploadFile = File(...),
+    camera_id: Optional[str] = Query(None, description="ID kamera sumber (opsional)"),
+):
+    """Mengambil snapshot manual dan menyimpan log deteksi ke database"""
+    if not ensemble_status["ensemble"]["technical_ready"]:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "MODEL_NOT_READY",
+                "message": "Ensemble maturity belum siap.",
+                "ensemble": ensemble_status,
+            },
+        )
+    contents = await file.read()
+    image = Image.open(io.BytesIO(contents)).convert("RGB")
+    result = run_sliding_window_detection(image=image)
+    session_id = None
+    result["save_eligible"] = False
+    result["persistence_warning"] = (
+        "Penyimpanan ditolak: snapshot sliding-window belum melalui verifier cocoa."
+    )
+    return {
+        "status": "snapshot_saved",
+        "session_id": session_id,
+        "timestamp": int(time.time()),
+        "analysis": result
+    }

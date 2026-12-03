@@ -1,0 +1,16 @@
+{
+  "host": "127.0.0.1",
+  "port": 3306,
+  "schema": "cocoa_monitor",
+  "driver": "PyMySQL",
+  "tcp": "BLOCKED",
+  "authentication": "NOT_RUN",
+  "socket_error": {
+    "errno": 13,
+    "winerror": 10013
+  },
+  "backend_http": {
+    "status": "BLOCKED",
+    "error_type": "URLError"
+  }
+}

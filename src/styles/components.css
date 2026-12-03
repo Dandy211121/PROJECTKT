@@ -92,6 +92,11 @@
   min-width: 0;
 }
 
+.card.is-workspace {
+  border-radius: 24px;
+  border-color: rgba(49, 91, 67, 0.16);
+}
+
 .mb {
   margin-bottom: 16px;
 }
@@ -519,6 +524,25 @@ tr:last-child td {
   background: linear-gradient(90deg, var(--pg), var(--lime));
   border-radius: 999px;
   transition: width 0.12s;
+}
+
+.prog-indeterminate i {
+  width: 42%;
+  animation: kaora-progress 1.15s ease-in-out infinite;
+}
+
+@keyframes kaora-progress {
+  0% { transform: translateX(-110%); }
+  50% { transform: translateX(170%); }
+  100% { transform: translateX(350%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prog-indeterminate i {
+    width: 100%;
+    transform: none;
+    animation: none;
+  }
 }
 
 .big-n {

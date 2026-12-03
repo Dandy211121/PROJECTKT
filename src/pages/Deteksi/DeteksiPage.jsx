@@ -1,21 +1,10 @@
-import React, { useState, useRef } from "react";
-import { FALLBACK_DETECTION_RESULT } from "../../data/index.js";
+import React, { useEffect, useState, useRef } from "react";
 import { detectFrameWithAI } from "../../lib/api.js";
 import { captureVideoFrameToCanvas } from "../../lib/media.js";
-import {
-  DEFAULT_CROP_SIZE,
-  DEFAULT_IOU_THRESHOLD,
-  DEFAULT_CONF_THRESHOLD,
-  DEFAULT_MIN_LOGIT,
-  DEFAULT_MIN_SIMILARITY,
-  LAST_CROP_STORAGE_KEY,
-  clamp,
-  loadSavedCropSize,
-  saveCropSize,
-} from "../../lib/calibration.js";
+import { LAST_CROP_STORAGE_KEY } from "../../lib/calibration.js";
 import { useCropCalibration } from "../../hooks/useCropCalibration.js";
 import { useWebcamStream } from "../../hooks/useWebcamStream.js";
-import { PageHeader, Select } from "../../components/ui/index.js";
+import { Select } from "../../components/ui/index.js";
 import { CaptureStage } from "./CaptureStage.jsx";
 import { CalibrationStage } from "./CalibrationStage.jsx";
 import { ProcessingStage } from "./ProcessingStage.jsx";
@@ -24,22 +13,22 @@ import { ResultStage } from "./ResultStage.jsx";
 export function Deteksi({ go, toast, backendStatus }) {
   const [mode, setMode] = useState("Unggah Foto");
   const [st, setSt] = useState("idle");
-  const [pr, setPr] = useState(0);
   const [img, setImg] = useState(null);
   const [fileObj, setFileObj] = useState(null);
   const [detectionResult, setDetectionResult] = useState(null);
   const [detectError, setDetectError] = useState(null);
   const [cameraFacing, setCameraFacing] = useState("environment");
-  const [saved, setSaved] = useState(false);
-  const [iouThreshold, setIouThreshold] = useState(DEFAULT_IOU_THRESHOLD);
-  const [confThreshold, setConfThreshold] = useState(DEFAULT_CONF_THRESHOLD);
-  const [minLogit, setMinLogit] = useState(DEFAULT_MIN_LOGIT);
-  const [minSimilarity, setMinSimilarity] = useState(DEFAULT_MIN_SIMILARITY);
 
   const videoRef = useRef(null);
   const previewImgRef = useRef(null);
   const resultImgRef = useRef(null);
   const fileInputRef = useRef(null);
+  const analysisRequestRef = useRef(0);
+  const analyzingRef = useRef(false);
+
+  useEffect(() => () => {
+    if (img) URL.revokeObjectURL(img);
+  }, [img]);
 
   const calibration = useCropCalibration(
     previewImgRef,
@@ -53,65 +42,33 @@ export function Deteksi({ go, toast, backendStatus }) {
     facingMode: cameraFacing,
   });
 
-  const runAnalysis = async (targetFileOrBlob, overrideParams = {}) => {
+  const runAnalysis = async (targetFileOrBlob, calibrationBox) => {
+    if (analyzingRef.current) return;
     const toAnalyze = targetFileOrBlob || fileObj;
     if (!toAnalyze) {
       toast("Silakan pilih atau ambil foto terlebih dahulu.");
       return;
     }
-
-    const savedCrop = loadSavedCropSize(LAST_CROP_STORAGE_KEY, DEFAULT_CROP_SIZE);
-    const cropSize = clamp(
-      Math.round(overrideParams.cropSize ?? calibration.calibratedCropSize ?? savedCrop),
-      80,
-      1600
-    );
-    const stride = clamp(
-      Math.round(overrideParams.stride ?? Math.round(cropSize * 0.35)),
-      25,
-      800
-    );
-    const nextIou = overrideParams.iouThreshold ?? iouThreshold;
-    const nextConf = overrideParams.confThreshold ?? confThreshold;
-    const nextMinLogit = clamp(overrideParams.minLogit ?? minLogit, 0, 10);
-    const nextMinSimilarity = clamp(
-      overrideParams.minSimilarity ?? minSimilarity,
-      0,
-      1
-    );
-
-    saveCropSize(LAST_CROP_STORAGE_KEY, cropSize);
+    analyzingRef.current = true;
+    const requestId = ++analysisRequestRef.current;
 
     setDetectError(null);
-    setSaved(false);
-    setPr(15);
     setSt("proses");
 
-    const timer = setInterval(() => {
-      setPr((v) => (v < 85 ? v + 7 : v));
-    }, 120);
-
     try {
-      const res = await detectFrameWithAI(toAnalyze, {
-        confThreshold: nextConf,
-        iouThreshold: nextIou,
-        cropSize,
-        stride,
-        minLogit: nextMinLogit,
-        minSimilarity: nextMinSimilarity,
-      });
-      clearInterval(timer);
-      setPr(100);
+      const res = await detectFrameWithAI(toAnalyze, { calibration: calibrationBox });
+      if (requestId !== analysisRequestRef.current) return;
       setDetectionResult(res);
       setSt("hasil");
     } catch (err) {
-      clearInterval(timer);
+      if (requestId !== analysisRequestRef.current) return;
       console.error("Gagal melakukan deteksi:", err);
       setDetectError(err.message || "Gagal menghubungi server deteksi.");
-      setPr(100);
-      setDetectionResult(FALLBACK_DETECTION_RESULT);
+      setDetectionResult(null);
       setSt("hasil");
-      toast("Backend offline: Menampilkan estimasi visual.");
+      toast("Deteksi gagal.");
+    } finally {
+      if (requestId === analysisRequestRef.current) analyzingRef.current = false;
     }
   };
 
@@ -128,24 +85,16 @@ export function Deteksi({ go, toast, backendStatus }) {
     canvas.toBlob(
       (blob) => {
         if (!blob) return;
+        analysisRequestRef.current += 1;
         const previewUrl = URL.createObjectURL(blob);
         setImg(previewUrl);
         setFileObj(blob);
         setDetectionResult(null);
         setDetectError(null);
-        setSaved(false);
         if (calibrateFirst) {
           setSt("kalibrasi");
         } else {
-          const savedCrop = loadSavedCropSize(LAST_CROP_STORAGE_KEY, DEFAULT_CROP_SIZE);
-          runAnalysis(blob, {
-            cropSize: savedCrop,
-            stride: clamp(Math.round(savedCrop * 0.35), 25, 800),
-            iouThreshold,
-            confThreshold,
-            minLogit,
-            minSimilarity,
-          });
+          runAnalysis(blob);
         }
       },
       "image/jpeg",
@@ -153,45 +102,88 @@ export function Deteksi({ go, toast, backendStatus }) {
     );
   };
 
-  const pickFile = (e) => {
+  const pickFile = async (e) => {
     const f = e.target.files?.[0];
-    if (f) {
-      setFileObj(f);
-      setImg(URL.createObjectURL(f));
-      setDetectionResult(null);
-      setDetectError(null);
-      setSaved(false);
-      setSt("kalibrasi");
-    }
     if (e.target && "value" in e.target) {
       e.target.value = "";
     }
+    if (!f) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) {
+      toast("Pilih berkas gambar JPG, PNG, atau WebP.");
+      return;
+    }
+    const requestId = ++analysisRequestRef.current;
+    const previewUrl = URL.createObjectURL(f);
+    const preview = new Image();
+    preview.src = previewUrl;
+    try {
+      await preview.decode();
+    } catch {
+      URL.revokeObjectURL(previewUrl);
+      if (requestId === analysisRequestRef.current) toast("Gambar tidak dapat dibuka.");
+      return;
+    }
+    if (requestId !== analysisRequestRef.current) {
+      URL.revokeObjectURL(previewUrl);
+      return;
+    }
+    setFileObj(f);
+    setImg(previewUrl);
+    setDetectionResult(null);
+    setDetectError(null);
+    setSt("kalibrasi");
   };
 
   const reset = () => {
+    analysisRequestRef.current += 1;
+    analyzingRef.current = false;
     setSt("idle");
     setImg(null);
     setFileObj(null);
     setDetectionResult(null);
     setDetectError(null);
-    setSaved(false);
   };
 
   const startRecalibrate = () => {
+    analysisRequestRef.current += 1;
     setDetectionResult(null);
     setDetectError(null);
-    setSaved(false);
     setSt("kalibrasi");
   };
 
   return (
-    <>
-      <PageHeader
-        t="Deteksi Kakao"
-        s="Ambil foto buah kakao atau unggah gambar, kalibrasikan ukuran buah, lalu deteksi kematangan dengan PyTorch AI Ensemble."
-      >
-        <Select v="a" on={() => {}} label="Blok" opts={[["a", "Blok A"]]} />
-      </PageHeader>
+    <div className="deteksi-page">
+      <div className="deteksi-header">
+        <div>
+          <span className="eyebrow">Sliding Window &amp; Ensemble Kematangan</span>
+          <h1>Deteksi Kematangan Kakao</h1>
+          <p className="sub">
+            Ambil atau unggah gambar kakao, sesuaikan area kalibrasi, lalu analisis kematangan dengan ensemble maturity.
+          </p>
+        </div>
+        <div className="deteksi-header-meta">
+          <div className="deteksi-field">
+            <span>Blok Kebun</span>
+            <Select
+              v="Umum"
+              on={() => {}}
+              label="Blok Kebun"
+              opts={[["Umum", "Umum"]]}
+            />
+          </div>
+          <div className="deteksi-service-pills">
+            <span className="deteksi-status" data-ready={Boolean(backendStatus?.online)}>
+              API {backendStatus?.online ? "terhubung" : "offline"}
+            </span>
+            <span className="deteksi-status" data-ready={Boolean(backendStatus?.aiReady)}>
+              Deteksi {backendStatus?.aiReady ? "siap" : "belum siap"}
+            </span>
+            <span className="deteksi-status" data-ready={backendStatus?.modelStatus?.database?.status === "ready"}>
+              Database {backendStatus?.modelStatus?.database?.status === "ready" ? "siap" : "belum tersedia"}
+            </span>
+          </div>
+        </div>
+      </div>
 
       {st === "idle" && (
         <CaptureStage
@@ -216,32 +208,29 @@ export function Deteksi({ go, toast, backendStatus }) {
           img={img}
           previewImgRef={previewImgRef}
           calibration={calibration}
-          iouThreshold={iouThreshold}
-          onIouChange={setIouThreshold}
-          confThreshold={confThreshold}
-          onConfChange={setConfThreshold}
-          minLogit={minLogit}
-          onMinLogitChange={setMinLogit}
-          minSimilarity={minSimilarity}
-          onMinSimilarityChange={setMinSimilarity}
           backendOnline={backendStatus?.online}
           onRunDetection={() => {
-            const { calibratedCropSize, autoStride } = calibration.getCalibratedParams();
-            runAnalysis(fileObj, {
-              cropSize: calibratedCropSize,
-              stride: autoStride,
-              iouThreshold,
-              confThreshold,
-              minLogit,
-              minSimilarity,
-            });
+            const renderedWidth = calibration.rect?.renderedWidth;
+            const renderedHeight = calibration.rect?.renderedHeight;
+            if (!renderedWidth || !renderedHeight) {
+              toast("Kotak kalibrasi belum siap.");
+              return;
+            }
+            const roi = {
+              x: calibration.box.x / renderedWidth,
+              y: calibration.box.y / renderedHeight,
+              width: (calibration.box.width ?? calibration.box.size) / renderedWidth,
+              height: (calibration.box.height ?? calibration.box.size) / renderedHeight,
+            };
+            runAnalysis(fileObj, roi);
           }}
           onOpenFilePicker={() => fileInputRef.current?.click()}
           onReset={reset}
+          onRunWithoutCalibration={() => runAnalysis(fileObj)}
         />
       )}
 
-      {st === "proses" && <ProcessingStage img={img} progress={pr} />}
+      {st === "proses" && <ProcessingStage img={img} />}
 
       {st === "hasil" && (
         <ResultStage
@@ -249,13 +238,8 @@ export function Deteksi({ go, toast, backendStatus }) {
           resultImgRef={resultImgRef}
           detectionResult={detectionResult}
           detectError={detectError}
-          saved={saved}
           backendOnline={backendStatus?.online}
           onRecalibrate={startRecalibrate}
-          onSave={() => {
-            setSaved(true);
-            toast("Hasil deteksi AI berhasil disimpan.");
-          }}
           onReset={reset}
           onGoAnalisis={() => go("analisis")}
         />
@@ -268,6 +252,6 @@ export function Deteksi({ go, toast, backendStatus }) {
         hidden
         onChange={pickFile}
       />
-    </>
+    </div>
   );
 }

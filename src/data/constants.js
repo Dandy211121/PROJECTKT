@@ -53,23 +53,3 @@ export const DEFAULT_DASHBOARD_KPIS = {
   bad: 143,
 };
 
-export const FALLBACK_DETECTION_RESULT = {
-  total_detected_regions: 4,
-  counts: { Mature: 2, Immature: 1, Overmature: 1 },
-  detections: [
-    {
-      id: 1,
-      prediction: "Mature",
-      type: "ripe",
-      confidence: 94.2,
-      box_normalized: { left: "18%", top: "25%", width: "22%", height: "35%" },
-    },
-    {
-      id: 2,
-      prediction: "Immature",
-      type: "unripe",
-      confidence: 88.5,
-      box_normalized: { left: "55%", top: "30%", width: "20%", height: "32%" },
-    },
-  ],
-};

@@ -1,0 +1,36 @@
+[
+  {
+    "architecture": "resnet18",
+    "active": {
+      "filename": "best_resnet18_cocoa.pth",
+      "size": 134272665,
+      "sha256": "8ec9c1a3d708517c8f01adc51ccaaee5051049fc2de1ed4dfe542b6e962ba1ff",
+      "state_key": "model_state_dict",
+      "key_count": 122,
+      "training_metadata": {
+        "epoch": 9
+      }
+    },
+    "supplied": {
+      "filename": "best_resnet18_cocoa_augmented.pth",
+      "status": "UNAVAILABLE"
+    }
+  },
+  {
+    "architecture": "efficientnet_b0",
+    "active": {
+      "filename": "best_efficientnet_b0_cocoa.pth",
+      "size": 48634073,
+      "sha256": "887d148de5119679eecd8ec5f8e50c0ad57d652229799f73a2ccc27db36e517f",
+      "state_key": "model_state_dict",
+      "key_count": 360,
+      "training_metadata": {
+        "epoch": 19
+      }
+    },
+    "supplied": {
+      "filename": "best_efficientnet_b0_cocoa_augmented.pth",
+      "status": "UNAVAILABLE"
+    }
+  }
+]

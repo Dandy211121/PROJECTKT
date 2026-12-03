@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { C, NM, ORDER } from "../../data/index.js";
 import { smoothPath } from "./svgUtils.js";
 
-export function TrendChart({ s, labels }) {
+export function TrendChart({ s, labels, categories = ORDER }) {
   const [h, setH] = useState(null);
   const n = labels.length;
   const W = 640;
@@ -10,14 +10,16 @@ export function TrendChart({ s, labels }) {
   const L = 40;
   const B = 28;
   const T = 10;
-  const R = 10;
+  const R = 14;
 
-  const tot = labels.map((_, i) => ORDER.reduce((a, c) => a + s[c][i], 0));
-  const mx = Math.max(50, Math.ceil(Math.max(...tot) / 50) * 50);
-  const x = (i) => L + ((W - L - R) * i) / (n - 1);
+  const tot = labels.map((_, i) => categories.reduce((a, c) => a + s[c][i], 0));
+  const step = Math.max(1, Math.ceil(Math.max(0, ...tot) / 4));
+  const mx = step * 4;
+  const tickInterval = n <= 8 ? 1 : Math.ceil(n / 6);
+  const x = (i) => n <= 1 ? (L + W - R) / 2 : L + ((W - L - R) * i) / (n - 1);
   const y = (v) => T + (H - T - B) * (1 - v / mx);
 
-  const { paths: areas } = ORDER.reduce(
+  const { paths: areas } = categories.reduce(
     (acc, c) => {
       const top = acc.base.map((b, i) => b + s[c][i]);
       const d =
@@ -44,7 +46,7 @@ export function TrendChart({ s, labels }) {
   );
 
   const move = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
+    const r = e.currentTarget.ownerSVGElement.getBoundingClientRect();
     const px = (((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width) * W;
     setH(Math.max(0, Math.min(n - 1, Math.round(((px - L) / (W - L - R)) * (n - 1)))));
   };
@@ -67,10 +69,13 @@ export function TrendChart({ s, labels }) {
           </g>
         ))}
         {areas}
-        {labels.map((l, i) => (
-          <text key={i} x={x(i)} y={H - 8} textAnchor="middle">
-            {l}
-          </text>
+        {labels.map((l, i) => i % tickInterval === 0 && (
+          <g key={i}>
+            <line x1={x(i)} x2={x(i)} y1={H - B} y2={H - B + 4} stroke="var(--bd)" />
+            <text x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}>
+              {l}
+            </text>
+          </g>
         ))}
         {h !== null && (
           <line
@@ -99,7 +104,7 @@ export function TrendChart({ s, labels }) {
           style={{ left: `min(calc(100% - 170px), ${(x(h) / W) * 100}%)`, top: 8 }}
         >
           <b>{labels[h]}</b>
-          {[...ORDER].reverse().map((c) => (
+          {[...categories].reverse().map((c) => (
             <div key={c}>
               <i style={{ background: C[c] }} />
               {NM[c]}: {s[c][h]}

@@ -1,0 +1,922 @@
+[
+  {
+    "route": "dashboard",
+    "width": 1440,
+    "height": 900,
+    "reference": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "24px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "32px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "deteksi",
+    "width": 1440,
+    "height": 900,
+    "reference": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "24px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "24px"
+    },
+    "integrated": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "32px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "24px"
+    }
+  },
+  {
+    "route": "analisis",
+    "width": 1440,
+    "height": 900,
+    "reference": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "24px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "15px"
+    },
+    "integrated": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "32px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "monitor",
+    "width": 1440,
+    "height": 900,
+    "reference": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "24px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "32px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "kebun",
+    "width": 1440,
+    "height": 900,
+    "reference": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "24px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "32px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "kamera",
+    "width": 1440,
+    "height": 900,
+    "reference": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "24px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "32px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "riwayat",
+    "width": 1440,
+    "height": 900,
+    "reference": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "24px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": null
+    },
+    "integrated": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "32px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "22px"
+    }
+  },
+  {
+    "route": "pengaturan",
+    "width": 1440,
+    "height": 900,
+    "reference": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "24px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "mainWidth": 1320,
+      "padding": "32px",
+      "footerWidth": 1440,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "dashboard",
+    "width": 1280,
+    "height": 800,
+    "reference": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "24px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "32px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "deteksi",
+    "width": 1280,
+    "height": 800,
+    "reference": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "24px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "24px"
+    },
+    "integrated": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "32px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "24px"
+    }
+  },
+  {
+    "route": "analisis",
+    "width": 1280,
+    "height": 800,
+    "reference": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "24px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "15px"
+    },
+    "integrated": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "32px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "monitor",
+    "width": 1280,
+    "height": 800,
+    "reference": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "24px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "32px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "kebun",
+    "width": 1280,
+    "height": 800,
+    "reference": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "24px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "32px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "kamera",
+    "width": 1280,
+    "height": 800,
+    "reference": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "24px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "32px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "riwayat",
+    "width": 1280,
+    "height": 800,
+    "reference": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "24px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": null
+    },
+    "integrated": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "32px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "22px"
+    }
+  },
+  {
+    "route": "pengaturan",
+    "width": 1280,
+    "height": 800,
+    "reference": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "24px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 1280,
+      "documentWidth": 1280,
+      "mainWidth": 1280,
+      "padding": "32px",
+      "footerWidth": 1280,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "dashboard",
+    "width": 768,
+    "height": 1024,
+    "reference": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "24px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "23.04px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "deteksi",
+    "width": 768,
+    "height": 1024,
+    "reference": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "24px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "23.04px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "analisis",
+    "width": 768,
+    "height": 1024,
+    "reference": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "24px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "15px"
+    },
+    "integrated": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "23.04px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "monitor",
+    "width": 768,
+    "height": 1024,
+    "reference": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "24px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "23.04px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "kebun",
+    "width": 768,
+    "height": 1024,
+    "reference": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "24px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "23.04px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "kamera",
+    "width": 768,
+    "height": 1024,
+    "reference": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "24px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "23.04px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "riwayat",
+    "width": 768,
+    "height": 1024,
+    "reference": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "24px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": null
+    },
+    "integrated": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "23.04px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "22px"
+    }
+  },
+  {
+    "route": "pengaturan",
+    "width": 768,
+    "height": 1024,
+    "reference": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "24px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 768,
+      "documentWidth": 768,
+      "mainWidth": 768,
+      "padding": "23.04px",
+      "footerWidth": 768,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "dashboard",
+    "width": 390,
+    "height": 844,
+    "reference": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "12px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "16px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "deteksi",
+    "width": 390,
+    "height": 844,
+    "reference": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "12px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "14px"
+    },
+    "integrated": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "16px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "14px"
+    }
+  },
+  {
+    "route": "analisis",
+    "width": 390,
+    "height": 844,
+    "reference": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "12px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "15px"
+    },
+    "integrated": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "16px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "monitor",
+    "width": 390,
+    "height": 844,
+    "reference": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "12px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "16px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "kebun",
+    "width": 390,
+    "height": 844,
+    "reference": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "12px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "16px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "kamera",
+    "width": 390,
+    "height": 844,
+    "reference": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "12px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "16px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "riwayat",
+    "width": 390,
+    "height": 844,
+    "reference": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "12px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": null
+    },
+    "integrated": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "16px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "22px"
+    }
+  },
+  {
+    "route": "pengaturan",
+    "width": 390,
+    "height": 844,
+    "reference": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "12px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 390,
+      "documentWidth": 390,
+      "mainWidth": 390,
+      "padding": "16px",
+      "footerWidth": 390,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "dashboard",
+    "width": 320,
+    "height": 740,
+    "reference": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "12px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "16px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "deteksi",
+    "width": 320,
+    "height": 740,
+    "reference": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "12px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "14px"
+    },
+    "integrated": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "16px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "14px"
+    }
+  },
+  {
+    "route": "analisis",
+    "width": 320,
+    "height": 740,
+    "reference": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "12px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "15px"
+    },
+    "integrated": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "16px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "monitor",
+    "width": 320,
+    "height": 740,
+    "reference": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "12px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "16px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    }
+  },
+  {
+    "route": "kebun",
+    "width": 320,
+    "height": 740,
+    "reference": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "12px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "16px"
+    },
+    "integrated": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "16px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "kamera",
+    "width": 320,
+    "height": 740,
+    "reference": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "12px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "16px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  },
+  {
+    "route": "riwayat",
+    "width": 320,
+    "height": 740,
+    "reference": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "12px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": null
+    },
+    "integrated": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "16px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "22px"
+    }
+  },
+  {
+    "route": "pengaturan",
+    "width": 320,
+    "height": 740,
+    "reference": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "12px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    },
+    "integrated": {
+      "viewport": 320,
+      "documentWidth": 320,
+      "mainWidth": 320,
+      "padding": "16px",
+      "footerWidth": 320,
+      "footerInsideMain": false,
+      "cardPadding": "20px"
+    }
+  }
+]

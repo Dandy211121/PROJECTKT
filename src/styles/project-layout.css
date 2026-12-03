@@ -1,0 +1,119 @@
+.shell {
+  --content-width: 1320px;
+  --page-gutter: clamp(16px, 3vw, 32px);
+  --section-gap: clamp(16px, 2vw, 24px);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-width);
+  padding: var(--section-gap) var(--page-gutter) clamp(28px, 4vw, 48px);
+}
+
+.dashboard-page,
+.riwayat-page,
+.app-main .phase3e-analysis-page {
+  display: grid;
+  gap: var(--section-gap);
+}
+
+.dashboard-page > :is(.hero, .row),
+.dashboard-summary .kpis,
+.phase3e-analysis-page > .phead {
+  margin: 0;
+}
+
+.dashboard-summary > h2 {
+  margin: 0 0 12px;
+  font-size: 19px;
+}
+
+.dashboard-summary :is(.empty-state, .loading-state, .error-state) {
+  min-height: 120px;
+  padding: 14px 16px;
+}
+
+.dashboard-summary :is(.empty-state, .loading-state, .error-state) p {
+  margin: 6px 0 10px;
+}
+
+.dashboard-page .k4,
+.phase3e-analysis-page .k4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dashboard-page .row,
+.phase3e-analysis-page .row {
+  gap: var(--section-gap);
+}
+
+.detection-chart-card :is(.empty-state, .loading-state, .error-state) {
+  min-height: 188px;
+}
+
+.dashboard-monitor-button { margin-top: 14px; }
+.history-maturity { display: flex; flex-wrap: wrap; gap: 6px; }
+.dashboard-distribution-chart .bar { grid-template-columns: minmax(70px, 1fr) 2fr auto; }
+.dashboard-distribution-chart .bar > span { overflow-wrap: anywhere; }
+.riwayat-page > .phead { margin-bottom: 0; }
+.riwayat-page .history-list-heading { flex-wrap: wrap; gap: 12px; }
+
+.shell > .site-footer {
+  width: 100%;
+  margin: 0;
+}
+
+.site-footer .footer-shell {
+  max-width: var(--content-width);
+  padding: clamp(24px, 4vw, 40px) var(--page-gutter);
+  gap: clamp(24px, 4vw, 48px);
+}
+
+.site-footer .footer-links-wrap {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.site-footer .footer-cta {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: 10px;
+}
+
+.cal-guide-box {
+  border-color: #c7ef71;
+  border-radius: 14px;
+  background: transparent;
+}
+
+.cal-guide-label {
+  width: max-content;
+  max-width: min(170px, 40vw);
+  white-space: normal;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.cal-resize-edge,
+.cal-resize-handle { background: #c7ef71; }
+.cal-resize-handle { right: 0; bottom: 0; }
+.cal-resize-edge-x { right: 0; }
+.cal-resize-edge-y { bottom: 0; }
+.app-main .cal-result-toolbar { row-gap: 10px; }
+.calibration-experimental { margin-top: 14px; }
+.calibration-experimental summary { cursor: pointer; font-weight: 700; }
+.calibration-experimental .sub { margin-top: 8px; }
+
+@media (max-width: 640px) {
+  .dashboard-page .k4,
+  .phase3e-analysis-page .k4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-page .tabs button { padding-inline: 9px; }
+  .site-footer .footer-shell { row-gap: 24px; }
+}

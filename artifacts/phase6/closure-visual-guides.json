@@ -1,0 +1,269 @@
+[
+  {
+    "sample": "12a6cb0c",
+    "approximate_boxes": [
+      [
+        189,
+        198,
+        287,
+        337
+      ]
+    ],
+    "calibration": [
+      {
+        "current": {
+          "crop_size": 117,
+          "scales": [
+            117,
+            157
+          ],
+          "windows": 221,
+          "best_coverage": 0.9496402877697842,
+          "full_box_windows": 0
+        },
+        "long_side_geometry_only": {
+          "crop_size": 139,
+          "scales": [
+            139,
+            187
+          ],
+          "windows": 145,
+          "best_coverage": 1.0,
+          "full_box_windows": 1
+        }
+      }
+    ],
+    "policies": {
+      "A": {
+        "predicted_boxes": 2,
+        "max_target_coverage": [
+          1.0
+        ],
+        "predictions_overlapping_no_mark": 0
+      },
+      "B": {
+        "predicted_boxes": 2,
+        "max_target_coverage": [
+          0.5477903391572456
+        ],
+        "predictions_overlapping_no_mark": 0
+      },
+      "C": {
+        "predicted_boxes": 0,
+        "max_target_coverage": [
+          0
+        ],
+        "predictions_overlapping_no_mark": 0
+      }
+    }
+  },
+  {
+    "sample": "551c8f7f",
+    "approximate_boxes": [
+      [
+        47,
+        182,
+        93,
+        245
+      ],
+      [
+        198,
+        224,
+        238,
+        270
+      ],
+      [
+        231,
+        208,
+        259,
+        271
+      ],
+      [
+        300,
+        255,
+        328,
+        309
+      ]
+    ],
+    "calibration": [
+      {
+        "current": {
+          "crop_size": 80,
+          "scales": [
+            80,
+            108
+          ],
+          "windows": 481,
+          "best_coverage": 1.0,
+          "full_box_windows": 5
+        },
+        "long_side_geometry_only": {
+          "crop_size": 80,
+          "scales": [
+            80,
+            108
+          ],
+          "windows": 481,
+          "best_coverage": 1.0,
+          "full_box_windows": 5
+        }
+      },
+      {
+        "current": {
+          "crop_size": 80,
+          "scales": [
+            80,
+            108
+          ],
+          "windows": 481,
+          "best_coverage": 1.0,
+          "full_box_windows": 13
+        },
+        "long_side_geometry_only": {
+          "crop_size": 80,
+          "scales": [
+            80,
+            108
+          ],
+          "windows": 481,
+          "best_coverage": 1.0,
+          "full_box_windows": 13
+        }
+      },
+      {
+        "current": {
+          "crop_size": 80,
+          "scales": [
+            80,
+            108
+          ],
+          "windows": 481,
+          "best_coverage": 1.0,
+          "full_box_windows": 8
+        },
+        "long_side_geometry_only": {
+          "crop_size": 80,
+          "scales": [
+            80,
+            108
+          ],
+          "windows": 481,
+          "best_coverage": 1.0,
+          "full_box_windows": 8
+        }
+      },
+      {
+        "current": {
+          "crop_size": 80,
+          "scales": [
+            80,
+            108
+          ],
+          "windows": 481,
+          "best_coverage": 1.0,
+          "full_box_windows": 8
+        },
+        "long_side_geometry_only": {
+          "crop_size": 80,
+          "scales": [
+            80,
+            108
+          ],
+          "windows": 481,
+          "best_coverage": 1.0,
+          "full_box_windows": 8
+        }
+      }
+    ],
+    "policies": {
+      "A": {
+        "predicted_boxes": 4,
+        "max_target_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "predictions_overlapping_no_mark": 0
+      },
+      "B": {
+        "predicted_boxes": 5,
+        "max_target_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "predictions_overlapping_no_mark": 0
+      },
+      "C": {
+        "predicted_boxes": 1,
+        "max_target_coverage": [
+          0.0,
+          1.0,
+          1.0,
+          0.46296296296296297
+        ],
+        "predictions_overlapping_no_mark": 0
+      }
+    }
+  },
+  {
+    "sample": "b1c23b44",
+    "approximate_boxes": [
+      [
+        171,
+        151,
+        312,
+        314
+      ]
+    ],
+    "calibration": [
+      {
+        "current": {
+          "crop_size": 152,
+          "scales": [
+            152,
+            205
+          ],
+          "windows": 113,
+          "best_coverage": 0.9815950920245399,
+          "full_box_windows": 0
+        },
+        "long_side_geometry_only": {
+          "crop_size": 163,
+          "scales": [
+            163,
+            220
+          ],
+          "windows": 85,
+          "best_coverage": 1.0,
+          "full_box_windows": 2
+        }
+      }
+    ],
+    "policies": {
+      "A": {
+        "predicted_boxes": 2,
+        "max_target_coverage": [
+          1.0
+        ],
+        "predictions_overlapping_no_mark": 0
+      },
+      "B": {
+        "predicted_boxes": 3,
+        "max_target_coverage": [
+          0.5163816734107819
+        ],
+        "predictions_overlapping_no_mark": 0
+      },
+      "C": {
+        "predicted_boxes": 0,
+        "max_target_coverage": [
+          0
+        ],
+        "predictions_overlapping_no_mark": 0
+      }
+    }
+  }
+]

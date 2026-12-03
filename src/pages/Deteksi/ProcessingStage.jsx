@@ -2,9 +2,9 @@ import React from "react";
 import { Card } from "../../components/ui/index.js";
 import { Closeup } from "../../components/illustrations/index.js";
 
-export function ProcessingStage({ img, progress }) {
+export function ProcessingStage({ img }) {
   return (
-    <Card className="work center">
+    <Card className="deteksi-panel deteksi-state-wrap">
       <div className="cam big" style={{ position: "relative" }}>
         {img ? (
           <img
@@ -21,12 +21,12 @@ export function ProcessingStage({ img, progress }) {
           <Closeup boxes={[]} />
         )}
       </div>
-      <h3>Menganalisis Buah Kakao dengan PyTorch Ensemble…</h3>
-      <div className="prog">
-        <i style={{ width: `${progress}%` }} />
+      <h3>Memindai Foto Kakao</h3>
+      <div className="prog prog-indeterminate" role="progressbar" aria-label="Sedang menjalankan analisis">
+        <i />
       </div>
       <p className="sub">
-        {progress}% · Model: ResNet18 + EfficientNet-B0 (Multi-Scale Sliding Window &amp; NMS)
+        Model sedang menganalisis gambar.
       </p>
     </Card>
   );

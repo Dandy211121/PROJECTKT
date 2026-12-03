@@ -39,12 +39,20 @@ export function Topbar({
             onClick={onCheckBackend}
             title={
               backendStatus.online
-                ? "Backend AI Aktif (FastAPI 127.0.0.1:8000)"
+                ? backendStatus.aiReady
+                  ? "Backend dan maturity model siap"
+                  : "Backend terhubung; maturity model belum siap"
                 : "Backend Offline - Klik untuk cek kembali"
             }
           >
             <span className="dot" />
-            <span>{backendStatus.online ? "Backend: Online" : "Backend: Offline"}</span>
+            <span>
+              {backendStatus.online
+                ? backendStatus.aiReady
+                  ? "Deteksi: Siap"
+                  : "Maturity: Belum Siap"
+                : "Backend: Offline"}
+            </span>
           </button>
           <button className="ib burger" aria-label="Menu" onClick={onToggleMenu}>
             <Icon n="menu" />

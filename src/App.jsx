@@ -1,10 +1,19 @@
 import React, { useState } from "react";
-import { Dashboard, Deteksi, Analisis, Monitor } from "./pages/index.js";
+import {
+  Dashboard,
+  Deteksi,
+  Analisis,
+  Monitor,
+  Kebun,
+  Kamera,
+  Riwayat,
+  Pengaturan,
+} from "./pages/index.js";
 import { useHashRoute } from "./hooks/useHashRoute.js";
 import { useBackendHealth } from "./hooks/useBackendHealth.js";
 import { useToast } from "./hooks/useToast.js";
-import { Topbar } from "./components/layout/Topbar.jsx";
-import { Footer } from "./components/layout/Footer.jsx";
+import AppHeader from "./components/layout/AppHeader.jsx";
+import AppFooter from "./components/layout/AppFooter.jsx";
 import { Toast } from "./components/layout/Toast.jsx";
 
 const PAGES = {
@@ -12,24 +21,34 @@ const PAGES = {
   deteksi: Deteksi,
   analisis: Analisis,
   monitor: Monitor,
+  kebun: Kebun,
+  kamera: Kamera,
+  riwayat: Riwayat,
+  pengaturan: Pengaturan,
 };
 
 export default function App() {
   const { page, navigate } = useHashRoute();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
   const { backendStatus, verifyBackend } = useBackendHealth();
   const { message, toast } = useToast();
 
   const go = (targetPage) => {
     navigate(targetPage);
     setMenuOpen(false);
+    setMoreOpen(false);
+    setBellOpen(false);
   };
 
   const handleCheckBackend = () => {
     verifyBackend();
     toast(
       backendStatus.online
-        ? "Backend AI Aktif & Tersambung (FastAPI 127.0.0.1:8000)"
+        ? backendStatus.aiReady
+          ? "Backend dan maturity model tersambung."
+          : "Backend tersambung, tetapi maturity model belum siap."
         : "Mencoba menghubungkan ulang ke backend..."
     );
   };
@@ -38,18 +57,22 @@ export default function App() {
 
   return (
     <div className="shell">
-      <Topbar
-        currentPage={page}
-        menuOpen={menuOpen}
-        onToggleMenu={() => setMenuOpen((prev) => !prev)}
-        onNavigate={go}
+      <AppHeader
+        pg={page}
+        go={go}
+        menu={menuOpen}
+        setMenu={setMenuOpen}
+        more={moreOpen}
+        setMore={setMoreOpen}
+        bell={bellOpen}
+        setBell={setBellOpen}
         backendStatus={backendStatus}
         onCheckBackend={handleCheckBackend}
       />
-      <main key={page}>
-        <Page go={go} toast={toast} backendStatus={backendStatus} />
-        <Footer backendOnline={backendStatus.online} />
+      <main className="app-main" key={page} data-page={page}>
+        <Page go={go} toast={toast} backendStatus={backendStatus} onCheckBackend={verifyBackend} />
       </main>
+      <AppFooter go={go} />
       <Toast message={message} />
     </div>
   );

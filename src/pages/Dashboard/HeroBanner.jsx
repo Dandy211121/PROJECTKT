@@ -1,44 +1,50 @@
 import React from "react";
-import { C } from "../../data/index.js";
 import { Icon } from "../../components/ui/index.js";
-import { Scene } from "../../components/illustrations/index.js";
 
-export function HeroBanner({ backendOnline, matureCount, onOpenMonitor }) {
+export function HeroBanner({ backendOnline, configuredTrees, matureCount, onOpenMonitor }) {
+  const dateLabel = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Makassar",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date());
+
   return (
-    <section className="hero">
-      <Scene />
+    <section className="hero dashboard-hero">
+      <img
+        className="kaora-dashboard-hero-media"
+        src="/images/hero.jpg"
+        alt="Biji kakao"
+      />
       <div className="shade" />
       <div className="top">
         <div>
           <span className="chip">
-            Minggu, 18 Oktober 2026 ·{" "}
-            {backendOnline ? "Live AI Backend Active" : "7 hari terakhir"}
+            {dateLabel}
           </span>
-          <h2>Selamat Datang, Pak Hendra</h2>
+          <h2>Selamat Datang!!</h2>
           <p>
-            Pantau kondisi kebun dan temukan buah kakao yang siap dipanen hari
-            ini.
+            Dari rimbunnya kebun hingga buah siap petik, temukan cerita kakao Anda dan nikmati setiap langkah menuju panen terbaik.
           </p>
         </div>
       </div>
-      <div className="strip">
+      <div className="strip dashboard-strip">
         <div className="nm">
-          <small>Blok dengan panen terbanyak</small>
-          <b>Blok A</b>
+          <small>Kebun terpilih</small>
+          <b>Kebun belum tersedia</b>
         </div>
         <div>
-          <small>Luas</small>
-          <b>2,4 ha</b>
+          <small>Pohon terkonfigurasi</small>
+          <b>{configuredTrees ?? "Belum tersedia"}</b>
         </div>
         <div>
-          <small>Siap panen</small>
-          <b style={{ color: C.ok }}>{matureCount}</b>
+          <small>Kandidat matang</small>
+          <b>{matureCount == null ? "Belum tersedia" : matureCount}</b>
         </div>
         <div>
-          <small>Backend AI</small>
-          <b style={{ color: backendOnline ? C.ok : C.bad }}>
-            {backendOnline ? "Online" : "Offline"}
-          </b>
+          <small>Status video kamera</small>
+          <b>Live feed tidak tersedia</b>
         </div>
         <button className="btn lime" onClick={onOpenMonitor}>
           <Icon n="vid" />

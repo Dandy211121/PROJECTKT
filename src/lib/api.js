@@ -12,7 +12,21 @@ export async function checkBackendHealth() {
     clearTimeout(timeoutId);
     if (!res.ok) return { online: false, error: `HTTP ${res.status}` };
     const data = await res.json();
-    return { online: true, data };
+    let modelStatus = null;
+    try {
+      const modelRes = await fetch(`${API_BASE_URL}/api/v1/models/status`, {
+        signal: controller.signal,
+      });
+      if (modelRes.ok) modelStatus = await modelRes.json();
+    } catch {
+      modelStatus = null;
+    }
+    return {
+      online: true,
+      aiReady: modelStatus?.ready_for_inference === true,
+      modelStatus,
+      data,
+    };
   } catch (err) {
     return { online: false, error: err.message };
   }
@@ -21,34 +35,34 @@ export async function checkBackendHealth() {
 /**
  * Mengambil ringkasan analitik kematangan dari backend
  */
-export async function fetchAnalyticsSummary() {
+async function fetchReadOnlyApi(path, signal) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000);
-  const res = await fetch(`${API_BASE_URL}/api/v1/analytics/summary`, {
-    signal: controller.signal,
-  });
-  clearTimeout(timeoutId);
-  if (!res.ok) {
-    throw new Error(`Gagal mengambil analitik: ${res.statusText}`);
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const timeout = setTimeout(abort, 5000);
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/v1/${path}`, {
+      signal: controller.signal,
+    });
+    if (response.status === 503) throw new Error("Database MySQL tidak tersedia.");
+    if (!response.ok) throw new Error("Data deteksi gagal dimuat.");
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
   }
-  return res.json();
 }
+
+export const fetchAnalyticsSummary = (signal) => fetchReadOnlyApi("analytics/summary", signal);
+export const fetchAnalyticsTrend = (period, signal) =>
+  fetchReadOnlyApi(`analytics/trend?${new URLSearchParams({ period })}`, signal);
+export const fetchAnalyticsHistory = (limit, signal, { savedOnly = false } = {}) =>
+  fetchReadOnlyApi(`analytics/history?${new URLSearchParams({ limit, saved_only: savedOnly })}`, signal);
 
 /**
  * Mengambil daftar kamera CCTV terdaftar dari backend
  */
-export async function fetchCameras() {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000);
-  const res = await fetch(`${API_BASE_URL}/api/v1/cctv/cameras`, {
-    signal: controller.signal,
-  });
-  clearTimeout(timeoutId);
-  if (!res.ok) {
-    throw new Error(`Gagal mengambil daftar kamera: ${res.statusText}`);
-  }
-  return res.json();
-}
+export const fetchCameras = (signal) => fetchReadOnlyApi("cctv/cameras", signal);
 
 /**
  * Mendapatkan URL live streaming video CCTV MJPEG teranotasi AI
@@ -61,28 +75,18 @@ export function getCctvStreamUrl(cameraId) {
  * Mengirim gambar frame webcam atau foto file ke backend untuk deteksi ensemble PyTorch (Sliding Window + NMS)
  */
 export async function detectFrameWithAI(imageBlobOrFile, {
-  confThreshold = 0.75,
-  iouThreshold = 0.25,
-  cropSize = 280,
-  stride = 96,
-  minLogit = 2.5,
-  minSimilarity = 0.65,
-  cameraId = null,
+  calibration, cropSize, cameraId, preview = false,
 } = {}) {
   const formData = new FormData();
-  formData.append("file", imageBlobOrFile, "frame.jpg");
-
-  const query = new URLSearchParams({
-    conf_threshold: String(confThreshold),
-    iou_threshold: String(iouThreshold),
-    crop_size: String(cropSize),
-    stride: String(stride),
-    min_logit: String(minLogit),
-    min_similarity: String(minSimilarity),
-  });
-  if (cameraId) {
-    query.set("camera_id", String(cameraId));
+  formData.append("file", imageBlobOrFile, imageBlobOrFile.name || "frame.jpg");
+  if (calibration) {
+    for (const field of ["x", "y", "width", "height"]) formData.append(`roi_${field}`, String(calibration[field]));
   }
+
+  const query = new URLSearchParams();
+  if (cropSize != null) query.set("crop_size", String(cropSize));
+  if (cameraId) query.set("camera_id", String(cameraId));
+  if (preview) query.set("preview", "true");
 
   const res = await fetch(`${API_BASE_URL}/api/v1/detect/frame?${query.toString()}`, {
     method: "POST",
@@ -90,11 +94,54 @@ export async function detectFrameWithAI(imageBlobOrFile, {
   });
 
   if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(`Gagal deteksi frame: ${res.statusText} (${errorText})`);
+    const payload = await res.json().catch(() => ({}));
+    throw new Error(payload.detail?.message || "Gagal menganalisis gambar.");
   }
 
   return res.json();
+}
+
+export async function detectRoiWithAI(imageBlobOrFile, roi) {
+  const formData = new FormData();
+  formData.append("file", imageBlobOrFile, "frame.jpg");
+  formData.append("roi_x", String(roi.x));
+  formData.append("roi_y", String(roi.y));
+  formData.append("roi_width", String(roi.width));
+  formData.append("roi_height", String(roi.height));
+
+  const res = await fetch(`${API_BASE_URL}/api/v1/detect/roi`, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    const detail =
+      payload?.detail?.message ||
+      payload?.detail ||
+      res.statusText;
+    throw new Error(`Gagal deteksi ROI: ${detail}`);
+  }
+
+  return res.json();
+}
+
+export async function saveDetectionResult(resultId) {
+  const res = await fetch(`${API_BASE_URL}/api/v1/results/save`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ result_id: resultId }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const error = new Error(body?.detail?.message || "Hasil belum dapat disimpan.");
+    error.code = body?.detail?.code;
+    throw error;
+  }
+  if (!Number.isSafeInteger(body.session_id) || body.session_id < 1) {
+    throw new Error("Server belum mengonfirmasi sesi tersimpan. Coba lagi.");
+  }
+  return body;
 }
 
 /**
@@ -107,11 +154,14 @@ export async function predictSlidingWindowEnsemble(imageBlobOrFile, options = {}
 /**
  * #7. Mengunggah foto snapshot manual dan menghasilkan log deteksi AI
  */
-export async function saveCctvSnapshot(imageBlobOrFile) {
+export async function saveCctvSnapshot(imageBlobOrFile, { cropSize, cameraId } = {}) {
   const formData = new FormData();
   formData.append("file", imageBlobOrFile, "snapshot.jpg");
 
-  const res = await fetch(`${API_BASE_URL}/api/v1/cctv/snapshot`, {
+  const query = new URLSearchParams();
+  if (cropSize != null) query.set("crop_size", String(cropSize));
+  if (cameraId) query.set("camera_id", String(cameraId));
+  const res = await fetch(`${API_BASE_URL}/api/v1/cctv/snapshot?${query}`, {
     method: "POST",
     body: formData,
   });

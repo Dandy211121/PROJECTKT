@@ -76,6 +76,34 @@
   display: block;
 }
 
+.cal-resize-edge {
+  position: absolute;
+  border: 0;
+  padding: 0;
+  background: #fbbf24;
+  opacity: 0.9;
+  touch-action: none;
+  z-index: 2;
+}
+
+.cal-resize-edge-x {
+  right: -5px;
+  top: 36%;
+  width: 10px;
+  height: 28%;
+  cursor: ew-resize;
+  border-radius: 6px;
+}
+
+.cal-resize-edge-y {
+  bottom: -5px;
+  left: 36%;
+  width: 28%;
+  height: 10px;
+  cursor: ns-resize;
+  border-radius: 6px;
+}
+
 .cal-panel {
   margin-top: 14px;
   background: var(--mu);

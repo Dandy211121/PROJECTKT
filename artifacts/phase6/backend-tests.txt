@@ -1,0 +1,27 @@
+test_actual_models_probabilities_and_handler (backend.test_phase6.Phase6Test) ... ok
+test_calibration_and_decode (backend.test_phase6.Phase6Test) ... ok
+test_integrity_schema_ttl_and_db_guard (backend.test_phase6.Phase6Test) ... ok
+test_legacy_and_invalid_centroids (backend.test_phase6.Phase6Test) ... ok
+test_missing_and_corrupt_checkpoint_fail_closed (backend.test_phase6.Phase6Test) ... ok
+test_model_paths_and_real_probes (backend.test_phase6.Phase6Test) ... ok
+test_nms_and_zero_candidates (backend.test_phase6.Phase6Test) ... ok
+test_vectorized_threshold_funnel (backend.test_phase6.Phase6Test) ... ok
+test_window_geometry_and_edges (backend.test_phase6.Phase6Test) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 21.148s
+
+OK
+[WARN] Koneksi database belum siap (OperationalError).
+[INFO] Menggunakan perangkat komputasi: cpu
+[SUCCESS] Checkpoint ResNet18 berhasil dimuat!
+[SUCCESS] Checkpoint EfficientNet-B0 berhasil dimuat!
+[SUCCESS] Centroid OOD (.npy) berhasil dimuat!
+[INFO] Menggunakan perangkat komputasi: cpu
+[FAIL] Gagal memuat bobot ResNet18: Weights only load failed. In PyTorch 2.6, we changed the default value of the `weights_only` argument in `torch.load` from `False` to `True`. Re-running `torch.load` with `weights_only` set to `False` will likely succeed, but it can result in arbitrary code execution. Do it only if you got the file from a trusted source.
+Please file an issue with the following so that we can make `weights_only=True` compatible with your use case: WeightsUnpickler error: 
+
+Unsupported operand 105
+
+Check the documentation of torch.load to learn more about types accepted by default with weights_only https://pytorch.org/docs/stable/generated/torch.load.html.
+[FAIL] File EfficientNet-B0 tidak ditemukan: C:\Users\Kelvin Atmaja\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{45647941-8c6b-47e4-886d-9c065006c7f9}\Temp\tmp3_vj7_iy\absent.pth

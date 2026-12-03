@@ -1,92 +1,55 @@
-import React, { useState, useEffect } from "react";
-import { CAMS } from "../../data/index.js";
+import React from "react";
 import { fetchCameras } from "../../lib/api.js";
+import { useDetectionData } from "../../hooks/useDetectionData.js";
+import { DetectionDataState } from "../../components/common/DetectionDataState.jsx";
 import { Badge, Card, PageHeader } from "../../components/ui/index.js";
 
-export function Kamera({ toast, backendStatus }) {
-  const [cameras, setCameras] = useState(CAMS);
-
-  useEffect(() => {
-    let mounted = true;
-    fetchCameras()
-      .then((cams) => {
-        if (mounted && Array.isArray(cams) && cams.length > 0) {
-          const mapped = cams.map((c) => ({
-            id: c.id,
-            b: c.id.includes("B-") ? "B" : c.id.includes("C-") ? "C" : "A",
-            st: c.status || "online",
-            name: c.name,
-            location: c.location,
-            t: "Aktif",
-          }));
-          setCameras(mapped);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, [backendStatus?.online]);
-
+export function Kamera({ go, backendStatus }) {
+  const cameras = useDetectionData(fetchCameras, backendStatus?.online);
   return (
-    <>
-      <PageHeader
-        t="Kelola Kamera"
-        s="Atur dan pantau status kamera CCTV di setiap blok kebun kakao."
-      >
-        <button
-          className="btn"
-          onClick={() => toast("Sinkronisasi daftar kamera dengan backend berhasil.")}
-        >
-          Sinkronisasi Kamera
-        </button>
-      </PageHeader>
-      <Card>
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Kamera</th>
-                <th>Lokasi / Blok</th>
-                <th>Status</th>
-                <th>Koneksi Backend</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cameras.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <b>{c.name || `Kamera ${c.id}`}</b>
-                  </td>
-                  <td>{c.location || `Blok ${c.b}`}</td>
-                  <td>
-                    <Badge
-                      c={
-                        c.st === "online" || c.st === "ready"
-                          ? "ok"
-                          : c.st === "warning"
-                            ? "raw"
-                            : "off"
-                      }
-                    >
-                      {c.st === "online" || c.st === "ready"
-                        ? "Online"
-                        : c.st === "warning"
-                          ? "Koneksi lemah"
-                          : "Offline"}
-                    </Badge>
-                  </td>
-                  <td>
-                    <small className="mut">
-                      {backendStatus?.online ? "FastAPI 127.0.0.1:8000" : "Simulasi"}
-                    </small>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <div className="phase3e-camera-page">
+      <PageHeader t="Kamera & Pengambilan Gambar" s="Lihat perangkat terdaftar atau gunakan kamera perangkat untuk deteksi kakao." />
+      <Card className="phase3e-camera-intro">
+        <div>
+          <h3>Kamera Perangkat</h3>
+          <p className="sub">Ambil foto dengan kamera browser atau buka tayangan di halaman monitor.</p>
+        </div>
+        <div className="phase3e-actions">
+          <button className="btn ghost" onClick={() => go("monitor")}>Buka Monitor</button>
+          <button className="btn" onClick={() => go("deteksi")}>Buka Deteksi Kakao</button>
         </div>
       </Card>
-    </>
+      <Card className="phase3e-camera-inventory">
+        <div className="hd">
+          <div><h3>Inventaris Kamera</h3><p className="sub">Status berasal dari data inventaris.</p></div>
+          <button className="btn ghost" disabled={cameras.loading} onClick={cameras.retry}>Sinkronisasi Kamera</button>
+        </div>
+        {cameras.data?.length ? (
+          <div className="scroll">
+            <table>
+              <thead><tr><th>Kamera</th><th>Lokasi</th><th>Blok</th><th>Status Inventaris</th></tr></thead>
+              <tbody>
+                {cameras.data.map((camera) => {
+                  const status = { online: ["ok", "Online"], ready: ["ok", "Siap"], warning: ["raw", "Perhatian"] };
+                  const [color, label] = status[camera.status] ?? ["off", "Offline"];
+                  return (
+                    <tr key={camera.id}>
+                      <td><b>{camera.name || camera.id}</b></td>
+                      <td>{camera.location || "—"}</td>
+                      <td>{camera.block_id ?? "—"}</td>
+                      <td><Badge c={color}>{label}</Badge></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <DetectionDataState request={cameras} emptyTitle="Belum ada kamera terdaftar" icon="cam">
+            Kamera yang tersimpan di PROJECTKT akan muncul di inventaris.
+          </DetectionDataState>
+        )}
+      </Card>
+    </div>
   );
 }

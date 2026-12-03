@@ -1,32 +1,31 @@
 :root {
-  --pf: #174D35;
-  --pd: #103B2A;
-  --pg: #2F7848;
-  --lime: #A7D84B;
-  --mint: #E8F3E8;
-  --bg: #F7F9F4;
-  --card: #fff;
-  --tx: #18251D;
-  --tx2: #68776D;
-  --bd: #E6EDE4;
-  --mu: #F0F4EF;
-  --r: 22px;
-  --sh: 0 14px 34px -18px rgba(23, 77, 53, 0.28), 0 2px 6px rgba(23, 77, 53, 0.04);
-  --btn: #174D35;
-  --btnt: #fff;
+  --pf: #203D31;
+  --pd: #38251F;
+  --pg: #315B43;
+  --lime: #D5A64A;
+  --mint: #DCE8D9;
+  --bg: #F5F0E6;
+  --card: #FCFAF5;
+  --tx: #38251F;
+  --tx2: #6B4534;
+  --bd: rgba(56, 37, 31, 0.14);
+  --mu: #EDE6D8;
+  --warning: #B96E50;
+  --success-bg: rgba(49, 91, 67, 0.12);
+  --warning-bg: rgba(185, 110, 80, 0.14);
+  --gold-bg: rgba(213, 166, 74, 0.18);
+  --success-ink: #203D31;
+  --warning-ink: #8C472D;
+  --error-ink: #8F2D2B;
+  --gold-ink: #6E4E12;
+  --r: 18px;
+  --sh: 0 14px 34px -18px rgba(32, 61, 49, 0.18), 0 2px 6px rgba(56, 37, 31, 0.05);
+  --btn: #315B43;
+  --btnt: #FCFAF5;
+  --focus: #D5A64A;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0F1A14;
-    --card: #16231B;
-    --tx: #EAF1EA;
-    --tx2: #9BAEA1;
-    --bd: #25382C;
-    --mu: #1C2C22;
-    --mint: #1F3328;
-    --btn: #A7D84B;
-    --btnt: #103B2A;
-    --sh: 0 14px 34px -18px #000;
-  }
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }

@@ -5,12 +5,6 @@ import { Icon, Badge, Card } from "../../components/ui/index.js";
 export function TelemetrySidebar({
   stats,
   selectedCameraId,
-  camCropSize,
-  camStride,
-  camIou,
-  camConf,
-  camMinLogit,
-  camMinSimilarity,
 }) {
   return (
     <div>
@@ -27,7 +21,7 @@ export function TelemetrySidebar({
 
         <div className="sen">
           <div className="n">
-            <Badge c="ok">Siap Panen (Matang)</Badge>
+            <Badge c="ok">Kandidat matang</Badge>
             <small>Kematangan optimal untuk dipanen</small>
           </div>
           <b className="val" style={{ color: C.ok }}>
@@ -73,10 +67,7 @@ export function TelemetrySidebar({
           <div>
             <b>Kalibrasi Kamera ({selectedCameraId})</b>
             <small>
-              Crop aktif: {camCropSize} px · Auto-Stride: {camStride} px · IoU:{" "}
-              {camIou.toFixed(2)} · Conf: {camConf.toFixed(2)} · Logit:{" "}
-              {(camMinLogit ?? 2.5).toFixed(1)} · Sim:{" "}
-              {(camMinSimilarity ?? 0.65).toFixed(2)}
+              Pemindaian menyesuaikan ukuran panduan yang disimpan.
             </small>
           </div>
         </div>

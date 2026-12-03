@@ -7,6 +7,8 @@ export function Tabs({ v, items, on }) {
         <button
           key={k}
           role="tab"
+          type="button"
+          aria-selected={k === v}
           className={k === v ? "on" : ""}
           onClick={() => on(k)}
         >

@@ -5,7 +5,6 @@ export {
   PERIODS,
   DEFAULT_CLOSEUP_BOXES,
   DEFAULT_DASHBOARD_KPIS,
-  FALLBACK_DETECTION_RESULT,
 } from "./constants.js";
 
 export {

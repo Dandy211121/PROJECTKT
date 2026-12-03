@@ -33,15 +33,17 @@ export function CropCalibrationOverlay({
       const dy = moveEvent.clientY - active.startClientY;
 
       if (active.mode === "move") {
+        const activeWidth = active.startBox.width ?? active.startBox.size;
+        const activeHeight = active.startBox.height ?? active.startBox.size;
         const nextX = clamp(
           Math.round(active.startBox.x + dx),
           0,
-          Math.max(0, rect.renderedWidth - active.startBox.size)
+          Math.max(0, rect.renderedWidth - activeWidth)
         );
         const nextY = clamp(
           Math.round(active.startBox.y + dy),
           0,
-          Math.max(0, rect.renderedHeight - active.startBox.size)
+          Math.max(0, rect.renderedHeight - activeHeight)
         );
         onBoxChange({ ...active.startBox, x: nextX, y: nextY });
       } else if (active.mode === "resize") {
@@ -57,7 +59,21 @@ export function CropCalibrationOverlay({
           0,
           Math.max(0, rect.renderedHeight - nextSize)
         );
-        onBoxChange({ x: nextX, y: nextY, size: nextSize });
+        onBoxChange({
+          x: nextX,
+          y: nextY,
+          size: nextSize,
+          width: nextSize,
+          height: nextSize,
+        });
+      } else if (active.mode === "resize-x") {
+        const currentWidth = active.startBox.width ?? active.startBox.size;
+        const nextWidth = clamp(currentWidth + dx, minGuidePx, rect.renderedWidth - active.startBox.x);
+        onBoxChange({ ...active.startBox, width: Math.round(nextWidth) });
+      } else if (active.mode === "resize-y") {
+        const currentHeight = active.startBox.height ?? active.startBox.size;
+        const nextHeight = clamp(currentHeight + dy, minGuidePx, rect.renderedHeight - active.startBox.y);
+        onBoxChange({ ...active.startBox, height: Math.round(nextHeight) });
       }
     };
 
@@ -74,6 +90,8 @@ export function CropCalibrationOverlay({
   };
 
   const labelInsideTop = box.y < 30;
+  const boxWidth = box.width ?? box.size;
+  const boxHeight = box.height ?? box.size;
 
   return (
     <div className="cal-image-stage">
@@ -82,17 +100,29 @@ export function CropCalibrationOverlay({
         style={{
           left: `${box.x}px`,
           top: `${box.y}px`,
-          width: `${box.size}px`,
-          height: `${box.size}px`,
+          width: `${boxWidth}px`,
+          height: `${boxHeight}px`,
         }}
         onPointerDown={(e) => startInteraction("move", e)}
         role="application"
         aria-label="Bingkai kalibrasi ukuran buah kakao"
       >
         <div className={`cal-guide-label ${labelInsideTop ? "inside" : ""}`}>
-          Geser &amp; paskan 1 buah kakao ke area dalam
+          Area kalibrasi
         </div>
         <div className="cal-guide-inner" />
+        <button
+          type="button"
+          className="cal-resize-edge cal-resize-edge-x"
+          aria-label="Ubah lebar area kalibrasi"
+          onPointerDown={(e) => startInteraction("resize-x", e)}
+        />
+        <button
+          type="button"
+          className="cal-resize-edge cal-resize-edge-y"
+          aria-label="Ubah tinggi area kalibrasi"
+          onPointerDown={(e) => startInteraction("resize-y", e)}
+        />
         <button
           type="button"
           className="cal-resize-handle"

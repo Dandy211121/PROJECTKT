@@ -1,14 +1,8 @@
+import { SaveDetectionAction } from "../../components/common/SaveDetectionAction.jsx";
 import React, { useState, useEffect, useRef } from "react";
-import { CAMS } from "../../data/index.js";
 import { detectFrameWithAI, fetchCameras, saveCctvSnapshot } from "../../lib/api.js";
 import { captureVideoFrameToCanvas } from "../../lib/media.js";
 import {
-  DEFAULT_CROP_SIZE,
-  DEFAULT_IOU_THRESHOLD,
-  DEFAULT_CONF_THRESHOLD,
-  DEFAULT_MIN_LOGIT,
-  DEFAULT_MIN_SIMILARITY,
-  clamp,
   getCameraCropStorageKey,
   loadSavedCropSize,
   saveCropSize,
@@ -28,23 +22,19 @@ export function Monitor({ go: _go, backendStatus, toast }) {
   const [stats, setStats] = useState({ total: 0, mature: 0, immature: 0, overmature: 0 });
   const [cameraOptions, setCameraOptions] = useState([
     ["device-cam", "Kamera Device"],
-    ...CAMS.map((c) => [c.id, `${c.id} (Blok ${c.b})`]),
   ]);
   const [selectedCameraId, setSelectedCameraId] = useState("device-cam");
   const [camCropSize, setCamCropSize] = useState(() =>
-    loadSavedCropSize(getCameraCropStorageKey("device-cam"), DEFAULT_CROP_SIZE)
+    loadSavedCropSize(getCameraCropStorageKey("device-cam"), null)
   );
-  const [camIou, setCamIou] = useState(DEFAULT_IOU_THRESHOLD);
-  const [camConf, setCamConf] = useState(DEFAULT_CONF_THRESHOLD);
-  const [camMinLogit, setCamMinLogit] = useState(DEFAULT_MIN_LOGIT);
-  const [camMinSimilarity, setCamMinSimilarity] = useState(DEFAULT_MIN_SIMILARITY);
+  const [snapshotResult, setSnapshotResult] = useState(null);
+  const snapshotRequest = useRef(0);
   const [calibratingSnapshotUrl, setCalibratingSnapshotUrl] = useState(null);
 
   const videoRef = useRef(null);
   const stageRef = useRef(null);
   const camSnapshotImgRef = useRef(null);
 
-  const camStride = clamp(Math.round(camCropSize * 0.35), 25, 800);
   const camStorageKey = getCameraCropStorageKey(selectedCameraId);
   const camCalibration = useCropCalibration(
     camSnapshotImgRef,
@@ -83,32 +73,30 @@ export function Monitor({ go: _go, backendStatus, toast }) {
       !isPlaying ||
       !showOverlay ||
       !webcam.hasPermission ||
-      !backendStatus?.online ||
+      !backendStatus?.aiReady ||
       calibratingSnapshotUrl
     ) {
       return;
     }
 
     let isCancelled = false;
+    let inFlight = false;
     const interval = setInterval(() => {
       const video = videoRef.current;
-      if (!video || !video.videoWidth || video.readyState < 2) return;
+      if (inFlight || !video || !video.videoWidth || video.readyState < 2) return;
 
       const canvas = captureVideoFrameToCanvas(video, 640);
       if (!canvas) return;
 
+      inFlight = true;
       canvas.toBlob(
         async (blob) => {
-          if (!blob || isCancelled) return;
+          if (!blob || isCancelled) { inFlight = false; return; }
           try {
             const res = await detectFrameWithAI(blob, {
-              confThreshold: camConf,
-              iouThreshold: camIou,
               cropSize: camCropSize,
-              stride: camStride,
-              minLogit: camMinLogit,
-              minSimilarity: camMinSimilarity,
               cameraId: selectedCameraId,
+              preview: true,
             });
             if (isCancelled) return;
             if (res?.detections) {
@@ -124,7 +112,9 @@ export function Monitor({ go: _go, backendStatus, toast }) {
               });
             }
           } catch {
-            // Lewati frame jika backend sedang sibuk
+            // Lewati frame jika backend sedang sibuk.
+          } finally {
+            inFlight = false;
           }
         },
         "image/jpeg",
@@ -140,21 +130,16 @@ export function Monitor({ go: _go, backendStatus, toast }) {
     isPlaying,
     showOverlay,
     webcam.hasPermission,
-    backendStatus?.online,
+    backendStatus?.aiReady,
     calibratingSnapshotUrl,
     camCropSize,
-    camStride,
-    camIou,
-    camConf,
-    camMinLogit,
-    camMinSimilarity,
     selectedCameraId,
   ]);
 
   const handleCameraChange = (nextCameraId) => {
     setSelectedCameraId(nextCameraId);
     setCamCropSize(
-      loadSavedCropSize(getCameraCropStorageKey(nextCameraId), DEFAULT_CROP_SIZE)
+      loadSavedCropSize(getCameraCropStorageKey(nextCameraId), null)
     );
   };
 
@@ -170,13 +155,16 @@ export function Monitor({ go: _go, backendStatus, toast }) {
   };
 
   const applyCameraCalibration = () => {
-    const { calibratedCropSize: nextCrop, autoStride } =
-      camCalibration.getCalibratedParams();
+    if (!camCalibration.rect) return;
+    const { box, rect } = camCalibration;
+    const nextCrop = Math.min(1600, Math.max(80, Math.round(
+      Math.sqrt((box.width ?? box.size) * (box.height ?? box.size)) * rect.scaleRatio,
+    )));
     saveCropSize(camStorageKey, nextCrop);
     setCamCropSize(nextCrop);
     setCalibratingSnapshotUrl(null);
     toast?.(
-      `Kalibrasi kamera (${selectedCameraId}) disimpan: ${nextCrop} px (Stride ${autoStride} px).`
+      `Kalibrasi kamera (${selectedCameraId}) disimpan: ukuran panduan diperbarui.`
     );
   };
 
@@ -195,16 +183,19 @@ export function Monitor({ go: _go, backendStatus, toast }) {
     a.click();
     toast?.("Cuplikan foto berhasil diunduh.");
 
-    // Kirim snapshot ke server AI (#7 /api/v1/cctv/snapshot) jika backend aktif
+    const request = ++snapshotRequest.current;
+    setSnapshotResult(null);
     if (backendStatus?.online) {
       canvas.toBlob(
         async (blob) => {
           if (!blob) return;
           try {
-            await saveCctvSnapshot(blob);
-            toast?.("Snapshot dicatat ke server AI (#7 /api/v1/cctv/snapshot).");
+            const response = await saveCctvSnapshot(blob, { cropSize: camCropSize });
+            if (request !== snapshotRequest.current) return;
+            setSnapshotResult(response.analysis);
+            toast?.("Cuplikan telah dianalisis oleh server.");
           } catch (e) {
-            console.warn("Gagal simpan snapshot ke backend:", e);
+            if (request === snapshotRequest.current) toast?.(e.message || "Analisis cuplikan gagal.");
           }
         },
         "image/jpeg",
@@ -249,7 +240,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
       <div className="kpis k4">
         {[
           ["Status Kamera", webcam.hasPermission ? "Aktif" : "Siaga"],
-          ["Siap Panen (Matang)", stats.mature],
+          ["Kandidat matang", stats.mature],
           ["Mentah", stats.immature],
           ["Terlalu Matang", stats.overmature],
         ].map(([l, n]) => (
@@ -260,7 +251,7 @@ export function Monitor({ go: _go, backendStatus, toast }) {
         ))}
       </div>
 
-      <div className="row r3">
+      <div className="row r3 monitor-panels">
         <LiveVideoPlayer
           stageRef={stageRef}
           videoRef={videoRef}
@@ -284,28 +275,20 @@ export function Monitor({ go: _go, backendStatus, toast }) {
         <TelemetrySidebar
           stats={stats}
           selectedCameraId={selectedCameraId}
-          camCropSize={camCropSize}
-          camStride={camStride}
-          camIou={camIou}
-          camConf={camConf}
-          camMinLogit={camMinLogit}
-          camMinSimilarity={camMinSimilarity}
         />
       </div>
+
+      {snapshotResult && <Card>
+        <h3>Analisis Cuplikan</h3>
+        <p className="sub">{snapshotResult.total_detected_regions} kandidat. Cuplikan berasal dari kamera browser.</p>
+        <SaveDetectionAction key={snapshotResult.result_id} result={snapshotResult} label="Simpan Hasil Cuplikan" />
+      </Card>}
 
       <CameraCalibrationModal
         snapshotUrl={calibratingSnapshotUrl}
         selectedCameraId={selectedCameraId}
         snapshotImgRef={camSnapshotImgRef}
         calibration={camCalibration}
-        camIou={camIou}
-        onIouChange={setCamIou}
-        camConf={camConf}
-        onConfChange={setCamConf}
-        camMinLogit={camMinLogit}
-        onMinLogitChange={setCamMinLogit}
-        camMinSimilarity={camMinSimilarity}
-        onMinSimilarityChange={setCamMinSimilarity}
         onApply={applyCameraCalibration}
         onClose={() => setCalibratingSnapshotUrl(null)}
       />

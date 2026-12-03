@@ -1,0 +1,8 @@
+[WARN] Database tidak tersedia; inference tetap dapat dijalankan: (2003, "Can't connect to MySQL server on '127.0.0.1' ([WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions)")
+[INFO] Menggunakan perangkat komputasi: cpu
+[SUCCESS] Checkpoint ResNet18 berhasil dimuat!
+[SUCCESS] Checkpoint EfficientNet-B0 berhasil dimuat!
+[SUCCESS] Centroid OOD (.npy) berhasil dimuat!
+PASS status verifier: NOT_READY
+PASS proteksi simpan server: HTTP 503 VERIFIED_SAVE_UNAVAILABLE
+PASS inference ROI aktual: {'prediction': 'Overmature', 'confidence': 0.530628, 'probabilities': {'Immature': 0.134853, 'Mature': 0.334519, 'Overmature': 0.530628}, 'model_agreement': False, 'uncertain': True}

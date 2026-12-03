@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Delapan rute dan footer pada layar desktop dan mobile",
+    "status": "PASS"
+  },
+  {
+    "name": "Unggahan invalid, reset dan penggantian gambar",
+    "status": "PASS"
+  },
+  {
+    "name": "Drag dan resize kalibrasi, payload otomatis, pengiriman ganda, hasil dan guard simpan",
+    "status": "PASS"
+  },
+  {
+    "name": "Pindai dengan ukuran bawaan, nol kandidat, dan kegagalan API",
+    "status": "PASS"
+  },
+  {
+    "name": "Simpan eksplisit, cegah klik ganda, ulangi kegagalan, tampilkan ID sesi",
+    "status": "PASS"
+  }
+]

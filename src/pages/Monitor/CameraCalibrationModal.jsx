@@ -1,23 +1,12 @@
 import React from "react";
 import { Icon } from "../../components/ui/index.js";
-import {
-  CropCalibrationOverlay,
-  CalibrationControls,
-} from "../../components/calibration/index.js";
+import { CropCalibrationOverlay } from "../../components/calibration/index.js";
 
 export function CameraCalibrationModal({
   snapshotUrl,
   selectedCameraId,
   snapshotImgRef,
   calibration,
-  camIou,
-  onIouChange,
-  camConf,
-  onConfChange,
-  camMinLogit,
-  onMinLogitChange,
-  camMinSimilarity,
-  onMinSimilarityChange,
   onApply,
   onClose,
 }) {
@@ -61,28 +50,14 @@ export function CameraCalibrationModal({
           </div>
         </div>
 
-        <CalibrationControls
-          guideBoxPx={calibration.box.size}
-          minGuidePx={calibration.minGuidePx}
-          maxGuidePx={calibration.maxGuidePx}
-          onSliderChange={calibration.setGuideBoxSize}
-          calibratedCropSize={calibration.calibratedCropSize}
-          autoStride={calibration.autoStride}
-          iouThreshold={camIou}
-          onIouChange={onIouChange}
-          confThreshold={camConf}
-          onConfChange={onConfChange}
-          minLogit={camMinLogit}
-          onMinLogitChange={onMinLogitChange}
-          minSimilarity={camMinSimilarity}
-          onMinSimilarityChange={onMinSimilarityChange}
-        />
+        <p className="sub">Ukuran kotak menentukan skala pemindaian otomatis.</p>
 
         <div className="acts c">
           <button className="btn" onClick={onApply}>
             <Icon n="check" />
             Simpan Kalibrasi Kamera
           </button>
+          <button className="btn ghost" onClick={() => calibration.syncRect(true)}>Reset Bingkai</button>
           <button className="btn ghost" onClick={onClose}>
             Batal
           </button>

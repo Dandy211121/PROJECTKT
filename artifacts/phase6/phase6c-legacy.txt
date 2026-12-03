@@ -1,0 +1,28 @@
+==================================================================
+ [1/3] VERIFIKASI ALGORITMA MATEMATIKA IoU & NMS
+==================================================================
+[WARN] Koneksi database belum siap (OperationalError).
+[INFO] Menggunakan perangkat komputasi: cpu
+[SUCCESS] Checkpoint ResNet18 berhasil dimuat!
+[SUCCESS] Checkpoint EfficientNet-B0 berhasil dimuat!
+[SUCCESS] Centroid OOD (.npy) berhasil dimuat!
+ [PASS] IoU dua kotak identik = 1.00 (Valid)
+ [PASS] IoU dua kotak terpisah = 0.00 (Valid)
+ [PASS] NMS berhasil mereduksi 3 kandidat menjadi 2 kotak akurat!
+
+==================================================================
+ [2/3] VERIFIKASI BACKGROUND FILTERING
+==================================================================
+ [PASS] Filter latar belakang polos bekerja dengan baik!
+
+[PASS] Verifikasi Kontrak ROI
+ [PASS] Konversi normalized ROI -> pixel crop = [100, 90, 405, 400]
+ [PASS] ROI di luar bounds ditolak dengan ValueError
+ [PASS] Pipeline deteksi siap dengan dua checkpoint dan centroid.
+
+==================================================================
+ [3/3] VERIFIKASI ENDPOINT LOGIC & RETURN SCHEMA
+==================================================================
+ [PASS] Endpoint Root (GET /) aktif: Cocoa Ripeness CCTV AI Detection Backend
+ [PASS] Status readiness model memisahkan API, ensemble, dan database.
+Uji tulis MySQL terisolasi: artifacts/phase6/test_mysql_phase6c.py --isolated
